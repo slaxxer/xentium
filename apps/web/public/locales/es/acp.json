@@ -4785,11 +4785,11 @@
     "stateNoSeat": "Sin plaza",
     "stateInactive": "Inactivo",
     "seatsShort": "{{used}} / {{total}}",
-    "updatesNone": "—",
     "update": "Actualizar",
     "unreachableTitle": "Marketplace no disponible",
     "emptyTitle": "Esta cuenta aún no tiene nada",
-    "retry": "Reintentar"
+    "retry": "Reintentar",
+    "updatesLifetime": "De por vida"
   },
   "badges": {
     "eyebrow": "Miembros",

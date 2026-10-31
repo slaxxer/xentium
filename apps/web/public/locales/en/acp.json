@@ -4912,11 +4912,11 @@
     "stateNoSeat": "No seat",
     "stateInactive": "Not active",
     "seatsShort": "{{used}} / {{total}}",
-    "updatesNone": "—",
     "update": "Update",
     "unreachableTitle": "Marketplace unreachable",
     "emptyTitle": "This account doesn't own anything yet",
-    "retry": "Try again"
+    "retry": "Try again",
+    "updatesLifetime": "Lifetime"
   },
   "badges": {
     "eyebrow": "Members",

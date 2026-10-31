@@ -267,7 +267,8 @@ export function OwnedLicenses({
                 <div className={`lic-row__cell${updatesLapsed ? " is-warn" : ""}`}>
                   {updatesLapsed
                     ? t("owned.updatesLapsed")
-                    : l.updatesUntil ? fmtDate(l.updatesUntil) : t("owned.updatesNone")}
+                    // No update horizon is a lifetime licence: every future version.
+                    : l.updatesUntil ? fmtDate(l.updatesUntil) : t("owned.updatesLifetime")}
                 </div>
 
                 <div className="lic-row__state">
