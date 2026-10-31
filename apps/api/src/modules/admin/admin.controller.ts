@@ -601,7 +601,11 @@ export const adminController = {
 
   checkMarketplaceUpdates: (async (req, res) => {
     const { processUpdateCheck } = await import("../../jobs/updateCheck.js");
-    const check = await processUpdateCheck();
+    const { processCoreUpdateCheck } = await import("../../jobs/coreUpdateCheck.js");
+    // "Check now" means Xentium itself too: the core check otherwise ran only at
+    // worker start and in the daily sync, so a release posted today stayed unseen
+    // until tomorrow. It never throws (a failed check keeps the last answer).
+    const [check] = await Promise.all([processUpdateCheck(), processCoreUpdateCheck()]);
     res.json({ ...(await marketplaceService.getUpdates(req.userId)), check });
   }) as RequestHandler,
 
