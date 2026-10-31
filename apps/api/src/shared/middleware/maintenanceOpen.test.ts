@@ -15,9 +15,12 @@ vi.mock("../../modules/auth/auth.tokens.js", () => ({ verifyAccess: async () => 
 const { maintenanceGuard } = await import("./maintenanceGuard.js");
 const { keepOpenDuringMaintenance, clearMaintenanceOpen } = await import("../../modules/maintenance/maintenanceOpenPaths.js");
 
+const { errorMiddleware } = await import("../errors/errorMiddleware.js");
+
 const app = express();
 app.use(maintenanceGuard);
 app.use((_req, res) => { res.json({ ok: true }); });
+app.use(errorMiddleware);
 
 afterEach(() => clearMaintenanceOpen("my-store"));
 
@@ -44,5 +47,11 @@ describe("routes kept open during maintenance", () => {
     for (const bad of ["/", "v1", "/../admin", "/v1?x=1"]) {
       expect(() => keepOpenDuringMaintenance("my-store", [bad])).toThrow();
     }
+  });
+
+  it("answers an expired sign-in with 401, so the ACP renews it, and no sign-in with maintenance", async () => {
+    // verifyAccess is mocked to reject every token, as it does an expired one.
+    await request(app).get("/api/admin/plugins").set("Authorization", "Bearer expired").expect(401);
+    await request(app).get("/api/admin/plugins").expect(503);
   });
 });
