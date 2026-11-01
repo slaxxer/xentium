@@ -147,13 +147,16 @@ async function notifyPermHolders(permKey: string, opts: {
 }
 
 /**
- * Where a warning's notification takes its member: their own profile's Warnings tab,
- * with that warning highlighted.
+ * Where a warning's or a ban's notification takes its member: their own profile's
+ * Warnings tab (their moderation record), with that warning or ban picked out.
  */
-async function warningLink(userId: string, warningId: string): Promise<string> {
+export async function standingLink(userId: string, focus: { warning?: string; ban?: string } = {}): Promise<string> {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { username: true } });
-  return user ? `/u/${encodeURIComponent(user.username)}?tab=warnings&warning=${warningId}` : "/account";
+  if (!user) return "/account";
+  const pick = focus.warning ? `&warning=${focus.warning}` : focus.ban ? `&ban=${focus.ban}` : "";
+  return `/u/${encodeURIComponent(user.username)}?tab=warnings${pick}`;
 }
+const warningLink = (userId: string, warningId: string) => standingLink(userId, { warning: warningId });
 
 export const moderationService = {
   // ── Reports ──────────────────────────────────────────────────────────────
@@ -372,10 +375,11 @@ export const moderationService = {
     if (alreadyBanned) return;
 
     const reason = `Automatic ban — warning threshold reached`;
+    let banId = "";
     await prisma.$transaction(async (tx) => {
-      await tx.moderationBan.create({
+      banId = (await tx.moderationBan.create({
         data: { userId, issuedById: triggeredById, type, reason, status: "active", expiresAt },
-      });
+      })).id;
       await tx.user.update({
         where: { id: userId },
         data:  { bannedUntil: type === "permanent" ? new Date("9999-12-31") : expiresAt },
@@ -403,6 +407,8 @@ export const moderationService = {
       title:    "Your account has been suspended",
       i18n:     { key: "common:notify.banSuspended" },
       body:     reason,
+      link:     await standingLink(userId, { ban: banId }),
+      meta:     { banId },
       channels: ["in_app", "email"],
     });
   },
@@ -492,10 +498,11 @@ export const moderationService = {
         results.push({ userId: user.id, username: user.username, skipped: true, reason: "already banned" });
         continue;
       }
+      let banId = "";
       await prisma.$transaction(async (tx) => {
-        await tx.moderationBan.create({
+        banId = (await tx.moderationBan.create({
           data: { userId: user.id, issuedById: actorId, type: "permanent", reason: BAN_REASON, status: "active", expiresAt: null },
-        });
+        })).id;
         await tx.user.update({ where: { id: user.id }, data: { bannedUntil: new Date("9999-12-31") } });
         // ⚠ Signed out everywhere, in the same transaction — as a single ban does.
         // This used to leave every session alive, so an account banned from a case
@@ -523,6 +530,8 @@ export const moderationService = {
         body:     BAN_REASON,
         // No reason typed = core's own default reason, which then translates too.
         i18n:     { key: reason?.trim() ? "common:notify.banPermanent" : "common:notify.banCasePolicy" },
+        link:     await standingLink(user.id, { ban: banId }),
+        meta:     { banId },
         channels: ["in_app"],
       });
       results.push({ userId: user.id, username: user.username, skipped: false });
@@ -581,10 +590,11 @@ export const moderationService = {
       const already = await prisma.moderationBan.findFirst({ where: { userId: user.id, status: "active" } });
       if (already) continue;
 
+      let banId = "";
       await prisma.$transaction(async (tx) => {
-        await tx.moderationBan.create({
+        banId = (await tx.moderationBan.create({
           data: { userId: user.id, issuedById: admin.id, type: "permanent", reason, status: "active", expiresAt: null },
-        });
+        })).id;
         await tx.user.update({ where: { id: user.id }, data: { bannedUntil: new Date("9999-12-31") } });
         await tx.moderationLog.create({
           data: { actorId: null, actorType: "system", action: "ban.auto_issued", targetType: "user", targetId: user.id, reason },
@@ -598,6 +608,8 @@ export const moderationService = {
         body:     reason,
         // The caller's reason as a translation (`<ns>:…` with .title/.body), when it has one.
         i18n:     { key: textKey ?? "common:notify.banPermanent" },
+        link:     await standingLink(user.id, { ban: banId }),
+        meta:     { banId },
         channels: ["in_app"],
       });
       banned.push(user.username);
@@ -944,10 +956,11 @@ export const moderationService = {
 
     const length = checkBanLength((await getModPolicy()).bans, data.type, data.expiresAt);
 
+    let banId = "";
     await prisma.$transaction(async (tx) => {
-      await tx.moderationBan.create({
+      banId = (await tx.moderationBan.create({
         data: { userId: data.userId, issuedById: data.issuedById, type: data.type, reason: data.reason, status: "active", expiresAt: data.expiresAt ?? null },
-      });
+      })).id;
       const bannedUntil = data.type === "permanent" ? new Date("9999-12-31") : (data.expiresAt ?? null);
       await tx.user.update({ where: { id: data.userId }, data: { bannedUntil } });
       await tx.session.updateMany({ where: { userId: data.userId, revokedAt: null }, data: { revokedAt: new Date() } });
@@ -971,6 +984,8 @@ export const moderationService = {
       title:    data.type === "permanent" ? "Your account has been permanently suspended" : "Your account has been temporarily suspended",
       i18n:     { key: data.type === "permanent" ? "common:notify.banPermanent" : "common:notify.banTemporary" },
       body:     data.reason,
+      link:     await standingLink(data.userId, { ban: banId }),
+      meta:     { banId },
       channels: ["in_app", "email"],
     });
 
@@ -1098,10 +1113,35 @@ export const moderationService = {
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
       include: { issuedBy: { select: { id: true, username: true, ...badgeColorSelect } } },
     });
-    return bans.map((b) => ({
-      id: b.id, type: b.type, reason: b.reason, status: b.status,
-      expiresAt: b.expiresAt, createdAt: b.createdAt, issuedBy: toUserRef(b.issuedBy),
-    }));
+    // Who lifted each, by name.
+    const lifterIds = [...new Set(bans.map((b) => b.liftedBy).filter((x): x is string => !!x))];
+    const lifters = lifterIds.length
+      ? await prisma.user.findMany({ where: { id: { in: lifterIds } }, select: { id: true, username: true, ...badgeColorSelect } })
+      : [];
+    // Which the SYSTEM issued (the warning ladder, the multi-account scan). There is no
+    // system user, so the row names whoever it is attributed to; the mod log knows
+    // better. A member has one active ban at a time, so an automatic entry belongs to
+    // the newest ban created at or before it (same transaction, ban row first).
+    const autoLogs = await prisma.moderationLog.findMany({
+      where:  { targetType: "user", targetId: userId, action: "ban.auto_issued" },
+      select: { createdAt: true },
+    });
+    const bySystem = new Set<string>();
+    const byAge = [...bans].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    for (const l of autoLogs) {
+      const ban = byAge.find((b) => b.createdAt.getTime() <= l.createdAt.getTime());
+      if (ban) bySystem.add(ban.id);
+    }
+    return bans.map((b) => {
+      const lifter = lifters.find((u) => u.id === b.liftedBy);
+      return {
+        id: b.id, type: b.type, reason: b.reason, status: b.status,
+        expiresAt: b.expiresAt, createdAt: b.createdAt, issuedBy: toUserRef(b.issuedBy),
+        bySystem: bySystem.has(b.id),
+        liftedAt: b.liftedAt,
+        liftedBy: lifter ? toUserRef(lifter) : null,
+      };
+    });
   },
 
   /** Force-logout: revoke every active session for the user. Logged.
@@ -1160,6 +1200,8 @@ export const moderationService = {
       title:    "Your account suspension has been lifted",
       i18n:     { key: "common:notify.banLifted" },
       body:     "Your suspension has been removed. You can now log in.",
+      link:     await standingLink(ban.userId, { ban: banId }),
+      meta:     { banId },
       channels: ["in_app"],
     });
   },

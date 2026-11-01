@@ -205,6 +205,10 @@ describe("who may lift a ban", () => {
     const ban = await banBy(issuer);
     await moderationService.liftBanById(ban.id, issuer);
     expect(await stillActive(ban.id)).toBe(false);
+    // The member's notice links to their record, that ban picked out.
+    const notice = await prisma.notification.findFirst({ where: { userId: member.id, type: "moderation.ban_lifted" } });
+    expect(notice?.link).toBe(`/u/mltest_member?tab=warnings&ban=${ban.id}`);
+    expect(notice?.meta).toMatchObject({ banId: ban.id });
   });
 
   it("moderation.ban.lift.others lifts anyone's, a system ban too", async () => {

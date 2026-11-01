@@ -161,6 +161,13 @@
     "bans": "Bans",
     "staffOnly": "Staff only",
     "noBans": "No bans.",
+    "noBansOwn": "You have never been banned.",
+    "issuedAutomatically": "Issued automatically",
+    "banUntil": "Until {{date}}",
+    "banNoEnd": "No end date",
+    "banEndedOn": "Ended {{date}}",
+    "banLiftedBy": "Lifted by {{name}} · {{date}}",
+    "banLifted": "Lifted",
     "banPermanentShort": "Permanent",
     "banTemporaryShort": "Temporary",
     "banStatus": {

@@ -23,6 +23,7 @@ interface Notification {
   meta?:     {
     senderUsername?: string; senderAvatar?: string | null; senderBadgeColor?: string | null;
     warningId?: string;
+    banId?: string;
     commentId?: string;
     i18n?: { key: string; params?: Record<string, string | number> };
   } | null;
@@ -172,16 +173,18 @@ export function NotificationBell({ icon }: { icon?: string } = {}) {
             ) : (
               notifications.map((n) => {
                 const isUnread = !n.readAt;
-                // A warning (issued or pardoned): the moderation shield, and a link to the
-                // member's own Warnings tab with that warning picked out. Older ones were
-                // stored pointing at account security, so the link is built here, not read.
-                const isWarning = n.type.startsWith("moderation.warning_");
+                // A warning (issued or pardoned) or a ban (issued, lifted, ended): a link to
+                // the member's own Warnings tab, their moderation record, with that entry
+                // picked out. Older ones were stored pointing at account security or at
+                // nothing, so the link is built here, not read.
+                const isRecord = n.type.startsWith("moderation.warning_") || n.type.startsWith("moderation.ban_");
                 // Anything a moderator's action caused (core's moderation.* and what plugins
                 // declare) wears the moderation shield: a red user-shield in a 1px red ring.
                 const isModeration = slotRegistry.getModerationNotificationPrefixes()
                   .some((prefix) => n.type.startsWith(prefix));
-                const link = isWarning && me
-                  ? `/u/${encodeURIComponent(me.username)}?tab=warnings${n.meta?.warningId ? `&warning=${n.meta.warningId}` : ""}`
+                const pick = n.meta?.warningId ? `&warning=${n.meta.warningId}` : n.meta?.banId ? `&ban=${n.meta.banId}` : "";
+                const link = isRecord && me
+                  ? `/u/${encodeURIComponent(me.username)}?tab=warnings${pick}`
                   : sourceLink(n);
                 const isSystemNotif = slotRegistry.getSystemNotificationPrefixes().some((prefix) => n.type.startsWith(prefix) || n.type === prefix);
                 const senderUser = n.meta?.senderUsername

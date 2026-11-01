@@ -5,9 +5,11 @@
  * supermod, moderator). Nobody else learns that it exists. What each sees:
  *   - the member: their warnings (active, expired, pardoned) with who issued them, the
  *     escalation ladder, and — when the NEXT warning would trigger a sanction — the
- *     alert that says so;
- *   - staff: all of that, plus the member's bans and the IP addresses they used, with
- *     the country each belongs to (looked up locally, see infrastructure/geoip.ts).
+ *     alert that says so; and their bans, with who issued and who lifted each (since
+ *     2026-11-01: the notification of a ban or a lift links here, so the record is
+ *     where the member reads what happened);
+ *   - staff: all of that (bans need ban rights), plus the IP addresses the member used,
+ *     with the country each belongs to (looked up locally, see infrastructure/geoip.ts).
  */
 import { prisma } from "../../infrastructure/db.js";
 import { countryOf, geoipAvailable } from "../../infrastructure/geoip.js";
@@ -91,9 +93,13 @@ export async function getStanding(userId: string, viewerId: string) {
     ...ladderPosition(policy.ladder, counted),
     warnings,
   };
-  if (!isStaff || !seesBans) return base;
-
-  return { ...base, bans: await moderationService.getUserBans(userId), ips: await ipsOf(userId), geoip: { available: geoipAvailable() } };
+  // Bans: the member's own, always; someone else's only with ban rights.
+  const withBans = isOwn || (isStaff && seesBans)
+    ? { ...base, bans: await moderationService.getUserBans(userId) }
+    : base;
+  // Addresses stay with the team (ban rights), never a member's own view.
+  if (!isStaff || !seesBans) return withBans;
+  return { ...withBans, ips: await ipsOf(userId), geoip: { available: geoipAvailable() } };
 }
 
 /**

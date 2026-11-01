@@ -4,15 +4,17 @@
  *
  * The member reads their warnings (active, expired, pardoned) with who issued each,
  * the escalation ladder, and — when the next warning would trigger a sanction — an
- * alert that says so before it happens. Staff also see the member's bans and the IP
- * addresses they used, with the country each belongs to.
+ * alert that says so before it happens; and their bans, with who issued each and how
+ * it ended (lifted by whom, or run out). A warning's or a ban's notification links
+ * here with `?warning=<id>` / `?ban=<id>`, and that entry is picked out. Staff also
+ * see the IP addresses the member used, with the country each belongs to.
  */
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  faTriangleExclamation, faShieldHalved, faGavel, faNetworkWired, faCircleCheck, faUsers,
+  faTriangleExclamation, faShieldHalved, faGavel, faNetworkWired, faCircleCheck, faUsers, faRobot,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "../../components/Icon";
 import { UserAvatar } from "../../components/UserAvatar";
@@ -31,6 +33,9 @@ interface Step { warningCount: number; action: "notify" | "ban_temporary" | "ban
 interface Ban {
   id: string; type: "temporary" | "permanent"; reason: string; status: string;
   expiresAt: string | null; createdAt: string; issuedBy: { username: string; badgeColor?: string | null };
+  /** Issued by the system (warning ladder, multi-account scan), whoever the row names. */
+  bySystem?: boolean;
+  liftedAt?: string | null; liftedBy?: { username: string; badgeColor?: string | null } | null;
 }
 interface Ip { ip: string; country: string | null; firstSeen: string; lastSeen: string; uses: number; otherAccounts: number }
 interface Standing {
@@ -56,18 +61,21 @@ export function WarningsTab({ profileId, username, isOwn }: { profileId: string;
     queryFn: () => api.get(`/users/${profileId}/standing`),
   });
 
-  // `?warning=<id>` (from the warning's notification): that one is scrolled to.
+  // `?warning=<id>` / `?ban=<id>` (from its notification): that one is scrolled to
+  // and picked out.
   const [params] = useSearchParams();
-  const focusId = params.get("warning");
+  const focusWarning = params.get("warning");
+  const focusBan = params.get("ban");
+  const focusEl = focusWarning ? `warning-${focusWarning}` : focusBan ? `ban-${focusBan}` : null;
   useEffect(() => {
-    if (!focusId || !data) return;
-    document.getElementById(`warning-${focusId}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [focusId, data]);
+    if (!focusEl || !data) return;
+    document.getElementById(focusEl)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focusEl, data]);
 
-  /** "Issued by <name>", the name in its group's colour (and glow), linking to the profile. */
-  const issuedBy = (who: { username: string; badgeColor?: string | null }) => {
+  /** A text naming someone: the name in its group's colour (and glow), linking to the profile. */
+  const named = (key: string, who: { username: string; badgeColor?: string | null }, extra: Record<string, string> = {}) => {
     const MARK = "\u0001";
-    const [before = "", after = ""] = t("standing.issuedBy", { name: MARK }).split(MARK);
+    const [before = "", after = ""] = t(key, { ...extra, name: MARK }).split(MARK);
     return (
       <>
         {before}
@@ -76,6 +84,7 @@ export function WarningsTab({ profileId, username, isOwn }: { profileId: string;
       </>
     );
   };
+  const issuedBy = (who: { username: string; badgeColor?: string | null }) => named("standing.issuedBy", who);
 
   if (isLoading) return <p className="std-muted">{t("standing.loading")}</p>;
   if (error || !data) return <p className="std-muted">{t("standing.error")}</p>;
@@ -144,7 +153,7 @@ export function WarningsTab({ profileId, username, isOwn }: { profileId: string;
                 const left = w.expiresAt ? Math.max(0, new Date(w.expiresAt).getTime() - Date.now()) : 0;
                 return (
                   <li key={w.id} id={`warning-${w.id}`}
-                    className={`std-item std-item--${w.status}`}>
+                    className={`std-item std-item--${w.status}${focusWarning === w.id ? " is-focus" : ""}`}>
                     <p className="std-item__reason">{w.reason}</p>
                     <div className="std-item__meta">
                       <span className="std-who">
@@ -173,21 +182,34 @@ export function WarningsTab({ profileId, username, isOwn }: { profileId: string;
         ))}
       </section>
 
-      {/* Staff only: bans and where the account signs in from. */}
-      {data.isStaff && data.bans && (
+      {/* Bans: the member's own record (since 2026-11-01), and staff with ban rights.
+          Each says who issued it and how it ended, so a lift is on the record too. */}
+      {data.bans && (
         <section className="std-card">
-          <h3 className="std-h"><FontAwesomeIcon icon={faGavel} /> {t("standing.bans")} <span className="std-staff">{t("standing.staffOnly")}</span></h3>
-          {data.bans.length === 0 ? <p className="std-empty">{t("standing.noBans")}</p> : (
+          <h3 className="std-h"><FontAwesomeIcon icon={faGavel} /> {t("standing.bans")}</h3>
+          {data.bans.length === 0 ? <p className="std-empty"><FontAwesomeIcon icon={faCircleCheck} /> {isOwn ? t("standing.noBansOwn") : t("standing.noBans")}</p> : (
             <ul className="std-list">
               {data.bans.map((b) => (
-                <li key={b.id} className={`std-item std-item--ban std-item--${b.status === "active" ? "active" : "expired"}`}>
+                <li key={b.id} id={`ban-${b.id}`}
+                  className={`std-item std-item--ban std-item--${b.status === "active" ? "active" : b.status === "lifted" ? "pardoned" : "expired"}${focusBan === b.id ? " is-focus" : ""}`}>
                   <p className="std-item__reason">{b.reason}</p>
                   <div className="std-item__meta">
                     <span className={`std-tag${b.status === "active" ? " std-tag--live" : ""}`}>
                       {b.type === "permanent" ? t("standing.banPermanentShort") : t("standing.banTemporaryShort")} · {t(`standing.banStatus.${b.status}`, { defaultValue: b.status })}
                     </span>
-                    <span>{issuedBy(b.issuedBy)}</span>
-                    <span>{date(b.createdAt)}{b.expiresAt && ` → ${date(b.expiresAt)}`}</span>
+                    <span className="std-who">
+                      {b.bySystem
+                        ? <><FontAwesomeIcon icon={faRobot} /> {t("standing.issuedAutomatically")}</>
+                        : issuedBy(b.issuedBy)}
+                    </span>
+                    <span>{date(b.createdAt)}</span>
+                    {b.status === "active" && <span>{b.expiresAt ? t("standing.banUntil", { date: date(b.expiresAt) }) : t("standing.banNoEnd")}</span>}
+                    {b.status === "expired" && b.expiresAt && <span>{t("standing.banEndedOn", { date: date(b.expiresAt) })}</span>}
+                    {b.status === "lifted" && (
+                      <span>{b.liftedBy
+                        ? named("standing.banLiftedBy", b.liftedBy, { date: b.liftedAt ? date(b.liftedAt) : "" })
+                        : t("standing.banLifted")}</span>
+                    )}
                   </div>
                 </li>
               ))}
@@ -195,6 +217,8 @@ export function WarningsTab({ profileId, username, isOwn }: { profileId: string;
           )}
         </section>
       )}
+
+      {/* Staff only: where the account signs in from. */}
 
       {data.isStaff && data.ips && (
         <section className="std-card">

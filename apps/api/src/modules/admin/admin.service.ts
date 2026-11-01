@@ -12,7 +12,7 @@ import { redis, bullConnection } from "../../infrastructure/redis.js";
 import { env } from "../../config/env.js";
 import { permissionCache } from "../permissions/permission.cache.js";
 import { revokeUserAccessTokens } from "../auth/session-revocation.js";
-import { moderationService, assertMayLiftBan } from "../moderation/moderation.service.js";
+import { moderationService, assertMayLiftBan, standingLink } from "../moderation/moderation.service.js";
 import { getModPolicy, checkBanLength } from "../moderation/moderationPolicy.js";
 import { isEmailConfigured } from "../../infrastructure/email/email.service.js";
 import { encryptSecret } from "../../shared/utils/secretBox.js";
@@ -445,8 +445,9 @@ export const adminService = {
     }
     const length = checkBanLength((await getModPolicy()).bans, opts.type, opts.expiresAt);
 
+    let banId = "";
     await prisma.$transaction(async (tx) => {
-      await tx.moderationBan.create({
+      banId = (await tx.moderationBan.create({
         data: {
           userId:      opts.userId,
           issuedById:  opts.issuedById,
@@ -455,7 +456,7 @@ export const adminService = {
           status:      "active",
           expiresAt:   opts.expiresAt ?? null,
         },
-      });
+      })).id;
       const bannedUntil = opts.type === "permanent"
         ? new Date("9999-12-31")
         : (opts.expiresAt ?? null);
@@ -491,6 +492,8 @@ export const adminService = {
       title:    opts.type === "permanent" ? "Your account has been permanently suspended" : "Your account has been temporarily suspended",
       i18n:     { key: opts.type === "permanent" ? "common:notify.banPermanent" : "common:notify.banTemporary" },
       body:     opts.reason,
+      link:     await standingLink(opts.userId, { ban: banId }),
+      meta:     { banId },
       channels: ["in_app", "email"],
     });
   },
@@ -528,6 +531,8 @@ export const adminService = {
       title:    "Your account suspension has been lifted",
       i18n:     { key: "common:notify.banLifted" },
       body:     "Your suspension has been removed. You can now log in.",
+      link:     await standingLink(userId, { ban: activeBan.id }),
+      meta:     { banId: activeBan.id },
       channels: ["in_app"],
     });
   },
