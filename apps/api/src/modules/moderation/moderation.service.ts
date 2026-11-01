@@ -12,6 +12,23 @@ import { revokeUserAccessTokens } from "../auth/session-revocation.js";
 import { staffGroupKeys } from "../../shared/utils/staff.js";
 import { removeArticleComment } from "../articles/comment.remove.js";
 import { emit } from "../../core/events/events.js";
+import { hasPermission } from "../../shared/middleware/requirePermission.js";
+import { XEC } from "../../shared/errors/xec.js";
+
+/**
+ * May `actorId` lift this ban? Their own, always (the route already checked they may
+ * ban). Anyone else's, or one the system issued (attributed to the oldest admin, so
+ * it is "someone else's" for every moderator), only with moderation.ban.lift.others.
+ * Every way of lifting a ban goes through here: the ACP user pages and the log.
+ */
+export async function assertMayLiftBan(ban: { issuedById: string }, actorId: string): Promise<void> {
+  if (ban.issuedById === actorId) return;
+  if (await hasPermission(actorId, CorePermissions.MODERATION_BAN_LIFT_OTHERS)) return;
+  throw new XentiumError({
+    code: XEC.MOD_LIFT_OTHERS_FORBIDDEN, httpStatus: 403,
+    message: "Only the moderator who issued this ban can lift it",
+  });
+}
 
 
 // Find the most recent unresolved case linking a user (used to decide whether a
@@ -1126,6 +1143,7 @@ export const moderationService = {
   async liftBanById(banId: string, liftedById: string) {
     const ban = await prisma.moderationBan.findUnique({ where: { id: banId } });
     if (!ban || ban.status !== "active") throw XentiumError.notFound("Active ban not found");
+    await assertMayLiftBan(ban, liftedById);
 
     await prisma.$transaction(async (tx) => {
       await tx.moderationBan.update({ where: { id: banId }, data: { status: "lifted", liftedAt: new Date(), liftedBy: liftedById } });

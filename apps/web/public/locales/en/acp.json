@@ -6309,6 +6309,7 @@
       "moderation.protected": "Counts as staff (cannot be warned or banned)",
       "moderation.warn.expiry.override": "Change how long a warning counts",
       "moderation.ban.length.override": "Change how long a ban lasts",
+      "moderation.ban.lift.others": "Lift bans issued by others or the system",
       "message.send": "Send private messages",
       "admin.plugins": "Manage plugins in the admin panel",
       "plugin.install": "Install plugins",

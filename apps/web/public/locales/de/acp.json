@@ -6309,6 +6309,7 @@
       "moderation.protected": "Zählt als Team (kann nicht verwarnt oder gesperrt werden)",
       "moderation.warn.expiry.override": "Ändern, wie lange eine Verwarnung zählt",
       "moderation.ban.length.override": "Ändern, wie lange eine Sperre dauert",
+      "moderation.ban.lift.others": "Sperren anderer oder des Systems aufheben",
       "message.send": "Private Nachrichten senden",
       "admin.plugins": "Plugins im Admin-Bereich verwalten",
       "plugin.install": "Plugins installieren",

@@ -134,6 +134,7 @@ export const XEC = {
   MOD_TEMPLATE_REQUIRED: "XEC-MOD-4101",  // no template named, or not one of the action's mode
   MOD_TARGET_MISMATCH:   "XEC-MOD-4102",  // the content named is not by the member being warned or banned
   MOD_TARGET_REQUIRED:   "XEC-MOD-4103",  // the template names the content ({type}/{where}) and none was given
+  MOD_LIFT_OTHERS_FORBIDDEN: "XEC-MOD-4104",  // lifting a ban someone else (or the system) issued needs moderation.ban.lift.others
 
   // Core
   CORE_THEME_NOT_FOUND: "XEC-CORE-8001",

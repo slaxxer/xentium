@@ -6309,6 +6309,7 @@
       "moderation.protected": "Cuenta como equipo (no se le puede advertir ni bloquear)",
       "moderation.warn.expiry.override": "Cambiar cuánto tiempo cuenta una advertencia",
       "moderation.ban.length.override": "Cambiar cuánto dura una suspensión",
+      "moderation.ban.lift.others": "Levantar suspensiones de otros o del sistema",
       "message.send": "Enviar mensajes privados",
       "admin.plugins": "Gestionar plugins en el panel de administración",
       "plugin.install": "Instalar plugins",

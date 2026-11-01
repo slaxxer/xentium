@@ -13,6 +13,9 @@ const { prisma } = await import("../../infrastructure/db.js");
 const { assertDisposableDatabase } = await import("../../test/testDatabase.js");
 const { modLogService, kindOf, csvCell } = await import("./modLog.service.js");
 const { moderationService } = await import("../moderation/moderation.service.js");
+const { adminService } = await import("./admin.service.js");
+const { permissionCache } = await import("../permissions/permission.cache.js");
+const { CorePermissions: C } = await import("@xentium/contracts");
 
 const TAG = "mltest";
 let mod: { id: string };
@@ -25,6 +28,7 @@ async function cleanup() {
   await prisma.moderationLog.deleteMany({ where: { OR: [{ reason: { startsWith: TAG } }, { targetId: { in: ids } }] } });
   await prisma.notification.deleteMany({ where: { userId: { in: ids } } }).catch(() => {});
   await prisma.user.deleteMany({ where: { email: { endsWith: "@mltest.example" } } });
+  await prisma.group.deleteMany({ where: { key: { startsWith: "mltest_" } } });
 }
 
 beforeEach(async () => {
@@ -147,6 +151,7 @@ describe("lifting a ban from its entry", () => {
     expect(newest!.action).toBe("ban.auto_issued");
     expect(newest!.actor.type).toBe("system");
     expect(newest!.activeBanId).toBe(active.id);
+    expect(newest!.activeBanBy).toBe(mod.id);
     expect(older!.activeBanId).toBeNull();
     // The seeded ban.issued has no ban row behind it: nothing to lift.
     const { data } = await modLogService.list({ q: "spam links", page: 1, limit: 50 });
@@ -162,5 +167,55 @@ describe("lifting a ban from its entry", () => {
     const lifted = await prisma.moderationLog.findFirst({ where: { action: "ban.lifted", targetId: member.id } });
     expect(lifted?.actorId).toBe(mod.id);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).bannedUntil).toBeNull();
+  });
+});
+
+describe("who may lift a ban", () => {
+  /** A member holding exactly `keys`. */
+  async function staff(name: string, keys: string[]) {
+    const u = await prisma.user.create({ data: { email: `${name}@mltest.example`, username: `mltest_${name}`, passwordHash: "x" } });
+    const g = await prisma.group.create({ data: { key: `mltest_${name}`, name } });
+    for (const key of keys) {
+      const perm = await prisma.permission.upsert({ where: { key }, update: {}, create: { key, label: key } });
+      await prisma.groupPermission.create({ data: { groupId: g.id, permissionId: perm.id } });
+    }
+    await prisma.userGroup.create({ data: { userId: u.id, groupId: g.id } });
+    await permissionCache.invalidate(u.id);
+    return u.id;
+  }
+  async function banBy(issuedById: string) {
+    await prisma.user.update({ where: { id: member.id }, data: { bannedUntil: new Date("9999-12-31") } });
+    return prisma.moderationBan.create({
+      data: { userId: member.id, issuedById, type: "permanent", reason: TAG, status: "active" },
+    });
+  }
+  const stillActive = async (id: string) =>
+    (await prisma.moderationBan.findUniqueOrThrow({ where: { id } })).status === "active";
+
+  it("a moderator may not lift a colleague's ban, by either way of lifting", async () => {
+    const other = await staff("other", [C.MODERATION_BAN_MANAGE, C.USER_BAN]);
+    const ban = await banBy(mod.id);
+    await expect(moderationService.liftBanById(ban.id, other)).rejects.toMatchObject({ code: "XEC-MOD-4104", httpStatus: 403 });
+    await expect(adminService.liftBan(member.id, other)).rejects.toMatchObject({ code: "XEC-MOD-4104", httpStatus: 403 });
+    expect(await stillActive(ban.id)).toBe(true);
+  });
+
+  it("lifting your own ban needs nothing more", async () => {
+    const issuer = await staff("issuer", [C.MODERATION_BAN_MANAGE]);
+    const ban = await banBy(issuer);
+    await moderationService.liftBanById(ban.id, issuer);
+    expect(await stillActive(ban.id)).toBe(false);
+  });
+
+  it("moderation.ban.lift.others lifts anyone's, a system ban too", async () => {
+    const lead = await staff("lead", [C.MODERATION_BAN_LIFT_OTHERS]);
+    const ban = await banBy(mod.id);   // a system ban is recorded under someone else, as here
+    await adminService.liftBan(member.id, lead);
+    expect(await stillActive(ban.id)).toBe(false);
+  });
+
+  it("the key carries moderation.ban.manage", async () => {
+    const { PERMISSION_IMPLIES } = await import("@xentium/contracts");
+    expect(PERMISSION_IMPLIES["moderation.ban.lift.others"]).toEqual(["moderation.ban.manage"]);
   });
 });

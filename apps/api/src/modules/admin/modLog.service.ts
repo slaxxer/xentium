@@ -80,10 +80,12 @@ type Row = Awaited<ReturnType<typeof prisma.moderationLog.findMany>>[number];
 /** The actions that issue ONE member's ban (`case.ban_all` names a case, not a member). */
 const BAN_ISSUE_ACTIONS = new Set(["ban.issued", "ban.auto_issued"]);
 
-function liftableBan(r: Row, activeBanOf: Map<string, { id: string; createdAt: Date }>): string | null {
+type ActiveBan = { id: string; issuedById: string; createdAt: Date };
+
+function liftableBan(r: Row, activeBanOf: Map<string, ActiveBan>): ActiveBan | null {
   if (!BAN_ISSUE_ACTIONS.has(r.action) || r.targetType !== "user" || !r.targetId) return null;
   const ban = activeBanOf.get(r.targetId);
-  return ban && r.createdAt.getTime() >= ban.createdAt.getTime() ? ban.id : null;
+  return ban && r.createdAt.getTime() >= ban.createdAt.getTime() ? ban : null;
 }
 
 /** Every row's actor and target, named. */
@@ -112,7 +114,7 @@ async function describe(rows: Row[]) {
       ? prisma.profileComment.findMany({ where: { id: { in: ids("profile_comment") } }, select: { id: true, authorId: true, profileUserId: true } })
       : [],
     banTargets.length
-      ? prisma.moderationBan.findMany({ where: { userId: { in: banTargets }, status: "active" }, select: { id: true, userId: true, createdAt: true } })
+      ? prisma.moderationBan.findMany({ where: { userId: { in: banTargets }, status: "active" }, select: { id: true, userId: true, issuedById: true, createdAt: true } })
       : [],
   ]);
   const activeBanOf = new Map(activeBans.map((b) => [b.userId, b]));
@@ -131,6 +133,7 @@ async function describe(rows: Row[]) {
   const pcById = new Map(profileComments.map((c) => [c.id, c]));
 
   return rows.map((r) => {
+    const liftable = liftableBan(r, activeBanOf);
     let target: { kind: string; label: string | null; userId?: string; badgeColor?: string | null; href?: string | null; detail?: string | null } =
       { kind: r.targetType ?? "none", label: null };
     const id = r.targetId;
@@ -167,7 +170,10 @@ async function describe(rows: Row[]) {
         : { type: "system" as const, id: null, username: null, badgeColor: null },
       target: { ...target, id: id ?? null },
       /** The still-active ban this entry issued, when it can be lifted from here. */
-      activeBanId: liftableBan(r, activeBanOf),
+      activeBanId: liftable?.id ?? null,
+      /** Who that ban is recorded as issued by: lifting it is theirs, or needs
+       *  moderation.ban.lift.others (a system ban is recorded under the oldest admin). */
+      activeBanBy: liftable?.issuedById ?? null,
     };
   });
 }

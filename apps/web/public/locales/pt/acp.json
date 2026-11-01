@@ -6309,6 +6309,7 @@
       "moderation.protected": "Conta como equipa (não pode ser avisado nem banido)",
       "moderation.warn.expiry.override": "Alterar durante quanto tempo um aviso conta",
       "moderation.ban.length.override": "Alterar quanto tempo dura um banimento",
+      "moderation.ban.lift.others": "Remover banimentos de outros ou do sistema",
       "message.send": "Enviar mensagens privadas",
       "admin.plugins": "Gerir plugins no painel de administração",
       "plugin.install": "Instalar plugins",

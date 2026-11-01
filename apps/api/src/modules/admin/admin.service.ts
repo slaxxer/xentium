@@ -12,7 +12,7 @@ import { redis, bullConnection } from "../../infrastructure/redis.js";
 import { env } from "../../config/env.js";
 import { permissionCache } from "../permissions/permission.cache.js";
 import { revokeUserAccessTokens } from "../auth/session-revocation.js";
-import { moderationService } from "../moderation/moderation.service.js";
+import { moderationService, assertMayLiftBan } from "../moderation/moderation.service.js";
 import { getModPolicy, checkBanLength } from "../moderation/moderationPolicy.js";
 import { isEmailConfigured } from "../../infrastructure/email/email.service.js";
 import { encryptSecret } from "../../shared/utils/secretBox.js";
@@ -501,6 +501,7 @@ export const adminService = {
       orderBy: { createdAt: "desc" },
     });
     if (!activeBan) throw XentiumError.notFound("No active ban found for this user");
+    await assertMayLiftBan(activeBan, liftedById);
 
     await prisma.$transaction(async (tx) => {
       await tx.moderationBan.update({

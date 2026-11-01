@@ -387,7 +387,7 @@ setting. Plugins can add their own scans or replace a built-in pattern through t
 | PATCH | `/warnings/:id/pardon` | Perm:`moderation.warn` | Pardon. |
 | GET | `/bans` · POST `/bans` | Perm:`moderation.ban` | List / issue bans, also only from a ban template: `{ userId, templateId, target?, duration? }`. The template sets the text and the length; another `duration` needs `moderation.ban.length.override`. A template that names the content (`{type}`, `{where}`) needs `target` (`XEC-MOD-4103`). |
 | GET | `/ban-policy` | Perm:`moderation.ban` | `{ defaultDays, minDays, maxDays, allowOverride }`, so a ban dialog opens at the default length. |
-| PATCH | `/bans/:id/lift` | Perm:`moderation.ban` | Lift a ban. |
+| PATCH | `/bans/:id/lift` | Perm:`moderation.ban` | Lift a ban. Your own bans only, unless you hold `moderation.ban.lift.others`, which also lifts bans the system issued (`XEC-MOD-4104` otherwise). |
 | GET | `/inspector` | Perm:`moderation.report.manage` | ModCanvas: pending reports grouped by what they are about. Each group has its `reports` (reporter, reason, time), `where`/`href`, the `snapshot` kept at filing, the `author` (joined, active warnings, the ladder step the next warning would hit, other open reports) and `claimedBy`. |
 | POST | `/reports/act` | a moderator | `{ reportIds, mode: warn \| ban \| delete \| dismiss, templateId?, message?, notify, duration?, expiry? }`. Warn and ban need a template of that mode and take their text from it (`message` is ignored); remove and dismiss need a `message`. Acts on one group and closes all of its reports; the permission checked depends on `mode`. `notify: false` sends the member nothing. `duration` is `1h`, `24h`, `7d`, `30d` or `perm`. Remove works on articles and article/profile comments. |
 | POST | `/reports/status` | Perm:`moderation.report.manage` | `{ reportIds, status: resolved \| dismissed \| pending }`. Bulk close, and `pending` is Undo. |
@@ -567,7 +567,7 @@ Everything below needs **Admin** (`admin.access`) unless a stricter permission i
 | GET | `/dashboard/analytics` | Charts for the dashboard: sign-ups, content and visits over time. |
 | POST | `/users` | Create a member from the ACP. |
 | GET | `/users/:id/login-events` | One member's sign-in history, newest first (paginated). |
-| POST / DELETE | `/users/:id/ban` | Ban (temporary or permanent, with a reason) / lift the ban. A ban signs the member out everywhere at once. |
+| POST / DELETE | `/users/:id/ban` | Ban (temporary or permanent, with a reason) / lift the ban. A ban signs the member out everywhere at once. Lifting someone else's ban, or one the system issued, needs `moderation.ban.lift.others` (`XEC-MOD-4104`). |
 | GET / PUT | `/settings/:key` | Read / write one setting. |
 
 ### Profile fields

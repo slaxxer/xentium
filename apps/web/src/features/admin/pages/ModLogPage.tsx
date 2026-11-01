@@ -26,7 +26,8 @@ import "./ModLogPage.scss";
  * ACP · Moderation · Moderation Log: what the team and the automatic checks did.
  *
  * The log itself is append-only. The one action it offers: a ban entry whose ban still
- * stands can be lifted from here (for whoever holds moderation.ban.manage), which
+ * stands can be lifted from here (by whoever issued it with moderation.ban.manage, or
+ * by anyone holding moderation.ban.lift.others), which
  * writes its own "ban lifted" entry, so nothing in the log is rewritten. Entries read as sentences ("Slaxxer
  * banned spamhost42"), grouped by day, with a kind per action (the API groups the
  * action keys), filters for kind, period, who did it and a search, and the details
@@ -50,6 +51,8 @@ interface Entry {
   target: { kind: string; id: string | null; label: string | null; badgeColor?: string | null; href?: string | null; detail?: string | null };
   /** The ban this entry issued, while it is still active (liftable from here). */
   activeBanId?: string | null;
+  /** Who that ban is recorded as issued by (a system ban: the oldest admin). */
+  activeBanBy?: string | null;
 }
 interface Page { data: Entry[]; meta: { page: number; totalPages: number; total: number }; counts: Record<"all" | Kind, number> }
 interface Summary { total: number; bans: number; lifted: number; warnings: number; pardoned: number; automatic: number; actors: { id: string; username: string }[] }
@@ -258,7 +261,9 @@ function Row({ e, open, onToggle }: { e: Entry; open: boolean; onToggle: () => v
   const { user } = useAuth();
   const qc = useQueryClient();
   const [lifting, setLifting] = useState(false);
-  const canLift = !!e.activeBanId && userCan(user, "moderation.ban.manage");
+  // Your own ban, or anyone's with moderation.ban.lift.others (the server checks both).
+  const canLift = !!e.activeBanId && userCan(user, "moderation.ban.manage")
+    && (e.activeBanBy === user?.id || userCan(user, "moderation.ban.lift.others"));
   const key = e.action.replace(/\./g, "_");
   const label = t(`modLog.actions.${key}`, { defaultValue: e.action.split(".").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") });
   const verb = t(`modLog.verbs.${key}`, { defaultValue: "" });

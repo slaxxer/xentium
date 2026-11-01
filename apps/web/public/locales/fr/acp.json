@@ -6309,6 +6309,7 @@
       "moderation.protected": "Compte comme membre de l'équipe (ne peut être ni averti ni banni)",
       "moderation.warn.expiry.override": "Modifier la durée de prise en compte d'un avertissement",
       "moderation.ban.length.override": "Modifier la durée d'un bannissement",
+      "moderation.ban.lift.others": "Lever les bannissements d'autres modérateurs ou du système",
       "message.send": "Envoyer des messages privés",
       "admin.plugins": "Gérer les extensions dans le panneau d'administration",
       "plugin.install": "Installer des extensions",
