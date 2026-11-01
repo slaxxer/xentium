@@ -2159,6 +2159,7 @@
     "entries_one": "{{count}} Eintrag",
     "entries_other": "{{count}} Einträge",
     "today": "Heute",
+    "banActive": "Noch aktiv",
     "yesterday": "Gestern",
     "automatic": "Automatische Prüfung",
     "unknown": "Unbekanntes Mitglied",
@@ -2173,7 +2174,8 @@
       "by": "Von",
       "target": "Betrifft",
       "reason": "Grund",
-      "open": "Öffnen"
+      "open": "Öffnen",
+      "undo": "Rückgängig"
     },
     "openTarget": {
       "user": "Mitgliederseite",

@@ -4,19 +4,26 @@
  * What must hold: actions group into the five kinds by prefix (a "ban all" on a
  * case is a ban); every filter narrows, and the chip counts ignore only the kind;
  * targets come back named; and the CSV quotes every cell and defuses formulas.
+ * And a ban entry names the ban it issued while that ban still stands (so the page
+ * can lift it, a SYSTEM auto-ban too), and never an older, already lifted one.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const { prisma } = await import("../../infrastructure/db.js");
 const { assertDisposableDatabase } = await import("../../test/testDatabase.js");
 const { modLogService, kindOf, csvCell } = await import("./modLog.service.js");
+const { moderationService } = await import("../moderation/moderation.service.js");
 
 const TAG = "mltest";
 let mod: { id: string };
 let member: { id: string };
 
 async function cleanup() {
-  await prisma.moderationLog.deleteMany({ where: { reason: { startsWith: TAG } } });
+  const users = await prisma.user.findMany({ where: { email: { endsWith: "@mltest.example" } }, select: { id: true } });
+  const ids = users.map((u) => u.id);
+  await prisma.moderationBan.deleteMany({ where: { userId: { in: ids } } });
+  await prisma.moderationLog.deleteMany({ where: { OR: [{ reason: { startsWith: TAG } }, { targetId: { in: ids } }] } });
+  await prisma.notification.deleteMany({ where: { userId: { in: ids } } }).catch(() => {});
   await prisma.user.deleteMany({ where: { email: { endsWith: "@mltest.example" } } });
 }
 
@@ -111,5 +118,49 @@ describe("rows", () => {
     expect(csvCell("@SUM(A1)")).toBe(`"'@SUM(A1)"`);
     expect(csvCell("plain, with comma")).toBe(`"plain, with comma"`);
     expect(csvCell(null)).toBe(`""`);
+  });
+});
+
+describe("lifting a ban from its entry", () => {
+  /** A ban plus its log entry, the way the services write them. */
+  async function ban(status: "active" | "lifted", system: boolean, at: Date) {
+    await prisma.moderationBan.create({
+      data: { userId: member.id, issuedById: mod.id, type: "permanent", reason: TAG, status, createdAt: at },
+    });
+    await prisma.moderationLog.create({
+      data: {
+        actorId: system ? null : mod.id, actorType: system ? "system" : "user",
+        action: system ? "ban.auto_issued" : "ban.issued",
+        targetType: "user", targetId: member.id, reason: `${TAG} probe`, createdAt: at,
+      },
+    });
+  }
+  const probes = async () =>
+    (await modLogService.list({ q: `${TAG} probe`, page: 1, limit: 50 })).data;
+
+  it("a system ban that still stands carries its ban id; an older, lifted one does not", async () => {
+    await ban("lifted", false, new Date(Date.now() - 86_400_000));
+    await ban("active", true, new Date());
+    const active = await prisma.moderationBan.findFirstOrThrow({ where: { userId: member.id, status: "active" } });
+
+    const [newest, older] = await probes();
+    expect(newest!.action).toBe("ban.auto_issued");
+    expect(newest!.actor.type).toBe("system");
+    expect(newest!.activeBanId).toBe(active.id);
+    expect(older!.activeBanId).toBeNull();
+    // The seeded ban.issued has no ban row behind it: nothing to lift.
+    const { data } = await modLogService.list({ q: "spam links", page: 1, limit: 50 });
+    expect(data[0]!.activeBanId).toBeNull();
+  });
+
+  it("once lifted, no entry offers it any more, and the lift is logged", async () => {
+    await ban("active", true, new Date(Date.now() - 1000));
+    const [entry] = await probes();
+    await moderationService.liftBanById(entry!.activeBanId!, mod.id);
+
+    expect((await probes()).every((e) => !e.activeBanId)).toBe(true);
+    const lifted = await prisma.moderationLog.findFirst({ where: { action: "ban.lifted", targetId: member.id } });
+    expect(lifted?.actorId).toBe(mod.id);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).bannedUntil).toBeNull();
   });
 });

@@ -2159,6 +2159,7 @@
     "entries_one": "{{count}} entrée",
     "entries_other": "{{count}} entrées",
     "today": "Aujourd'hui",
+    "banActive": "Toujours actif",
     "yesterday": "Hier",
     "automatic": "Vérification automatique",
     "unknown": "Membre inconnu",
@@ -2173,7 +2174,8 @@
       "by": "Par",
       "target": "Concerne",
       "reason": "Motif",
-      "open": "Ouvrir"
+      "open": "Ouvrir",
+      "undo": "Annuler"
     },
     "openTarget": {
       "user": "Page du membre",

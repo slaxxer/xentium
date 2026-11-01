@@ -77,6 +77,15 @@ async function whereFor(f: ModLogFilter, withKind = true): Promise<Prisma.Modera
 
 type Row = Awaited<ReturnType<typeof prisma.moderationLog.findMany>>[number];
 
+/** The actions that issue ONE member's ban (`case.ban_all` names a case, not a member). */
+const BAN_ISSUE_ACTIONS = new Set(["ban.issued", "ban.auto_issued"]);
+
+function liftableBan(r: Row, activeBanOf: Map<string, { id: string; createdAt: Date }>): string | null {
+  if (!BAN_ISSUE_ACTIONS.has(r.action) || r.targetType !== "user" || !r.targetId) return null;
+  const ban = activeBanOf.get(r.targetId);
+  return ban && r.createdAt.getTime() >= ban.createdAt.getTime() ? ban.id : null;
+}
+
 /** Every row's actor and target, named. */
 async function describe(rows: Row[]) {
   const userIds = new Set<string>();
@@ -85,7 +94,11 @@ async function describe(rows: Row[]) {
     if (r.actorId) userIds.add(r.actorId);
     if (r.targetId && r.targetType === "user") userIds.add(r.targetId);
   }
-  const [cases, articles, articleComments, profileComments] = await Promise.all([
+  // Ban entries whose ban still stands can be lifted right from the log. A member has
+  // at most one active ban (a second is refused while one stands), so a ban entry is
+  // THAT ban when it was written at or after the ban's creation (same transaction).
+  const banTargets = [...new Set(rows.filter((r) => BAN_ISSUE_ACTIONS.has(r.action) && r.targetType === "user" && r.targetId).map((r) => r.targetId!))];
+  const [cases, articles, articleComments, profileComments, activeBans] = await Promise.all([
     ids("moderation_case").length
       ? prisma.moderationCase.findMany({ where: { id: { in: ids("moderation_case") } }, select: { id: true, type: true, linkedUserIds: true } })
       : [],
@@ -98,7 +111,11 @@ async function describe(rows: Row[]) {
     ids("profile_comment").length
       ? prisma.profileComment.findMany({ where: { id: { in: ids("profile_comment") } }, select: { id: true, authorId: true, profileUserId: true } })
       : [],
+    banTargets.length
+      ? prisma.moderationBan.findMany({ where: { userId: { in: banTargets }, status: "active" }, select: { id: true, userId: true, createdAt: true } })
+      : [],
   ]);
+  const activeBanOf = new Map(activeBans.map((b) => [b.userId, b]));
   cases.forEach((c) => c.linkedUserIds.forEach((u) => userIds.add(u)));
   articleComments.forEach((c) => userIds.add(c.authorId));
   profileComments.forEach((c) => { userIds.add(c.authorId); userIds.add(c.profileUserId); });
@@ -149,6 +166,8 @@ async function describe(rows: Row[]) {
         ? { type: "user" as const, id: r.actorId, username: name.get(r.actorId) ?? null, badgeColor: color.get(r.actorId) ?? null }
         : { type: "system" as const, id: null, username: null, badgeColor: null },
       target: { ...target, id: id ?? null },
+      /** The still-active ban this entry issued, when it can be lifted from here. */
+      activeBanId: liftableBan(r, activeBanOf),
     };
   });
 }
