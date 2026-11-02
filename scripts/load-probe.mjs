@@ -14,6 +14,7 @@
  * ⚠ Only ever touches a database whose name ends in `_load`, and drops it at the end.
  */
 import { execFileSync, spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -37,6 +38,23 @@ const dbUrl = new URL(BASE); dbUrl.pathname = `/${DB}`;
 const adminUrl = new URL(BASE); adminUrl.pathname = "/postgres";
 const PORT = 4320;
 const WORK = mkdtempSync(path.join(tmpdir(), "xt-load-"));
+
+/** The authenticator code for this moment. */
+function totp(secret) {
+  const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0, value = 0;
+  const key = [];
+  for (const ch of secret.replace(/=+$/, "").toUpperCase()) {
+    value = (value << 5) | B32.indexOf(ch);
+    bits += 5;
+    if (bits >= 8) { key.push((value >>> (bits - 8)) & 0xff); bits -= 8; }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const mac = createHmac("sha1", Buffer.from(key)).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0x0f;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
 
 const psql = (url, sql) => execFileSync("psql", ["--quiet", "--no-psqlrc", "-v", "ON_ERROR_STOP=1", "-At", url, "-c", sql], { encoding: "utf8" });
 
@@ -149,6 +167,10 @@ try {
   const idOf = (u) => psql(dbUrl.toString(), `SELECT id FROM xcf_users WHERE username = '${u}'`).trim();
   const ids = { lu1: idOf("load1"), lu7: idOf("load7") };
   const token = (await call("/api/auth/login", null, { email: admin.email, password: admin.password })).json.accessToken;
+  // The ACP answers 403 until an admin has two-factor on, which would leave its rows measuring nothing.
+  const { secret } = (await call("/api/account/two-factor/setup", token, {})).json;
+  const enabled = await call("/api/account/two-factor/enable", token, { code: totp(secret) });
+  if (enabled.status !== 200) throw new Error(`two-factor: ${enabled.status} ${enabled.text}`);
 
   const ENDPOINTS = [
     ["articles: latest", "/api/articles?limit=20"],
