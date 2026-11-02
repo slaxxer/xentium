@@ -218,6 +218,23 @@ describe("who may lift a ban", () => {
     expect(await stillActive(ban.id)).toBe(false);
   });
 
+  it("a warning-ladder ban is not the moderator's own, whoever's warning tripped it", async () => {
+    await staff("admin", [C.ADMIN_ACCESS]);
+    const warner = await staff("warner", [C.MODERATION_BAN_MANAGE]);
+    await moderationService.autoBan(member.id, warner, "temporary", new Date(Date.now() + 86_400_000));
+    const ban = await prisma.moderationBan.findFirstOrThrow({ where: { userId: member.id, status: "active" } });
+    expect(ban.issuedById).not.toBe(warner);
+    await expect(moderationService.liftBanById(ban.id, warner)).rejects.toMatchObject({ code: "XEC-MOD-4104", httpStatus: 403 });
+    expect(await stillActive(ban.id)).toBe(true);
+  });
+
+  it("a ladder ban from the expiry job is not recorded under the member it bans", async () => {
+    await staff("admin", [C.ADMIN_ACCESS]);
+    await moderationService.autoBan(member.id, member.id, "permanent", null);
+    const ban = await prisma.moderationBan.findFirstOrThrow({ where: { userId: member.id, status: "active" } });
+    expect(ban.issuedById).not.toBe(member.id);
+  });
+
   it("the key carries moderation.ban.manage", async () => {
     const { PERMISSION_IMPLIES } = await import("@xentium/contracts");
     expect(PERMISSION_IMPLIES["moderation.ban.lift.others"]).toEqual(["moderation.ban.manage"]);

@@ -30,6 +30,20 @@ export async function assertMayLiftBan(ban: { issuedById: string }, actorId: str
   });
 }
 
+/**
+ * Who a SYSTEM ban is recorded under: `issued_by` is a required FK and there is no
+ * system user, so the oldest admin (the longest-standing holder of admin.access),
+ * while the mod log records SYSTEM.
+ */
+async function systemBanIssuerId(): Promise<string | null> {
+  const admin = await prisma.user.findFirst({
+    where:   { groups: { some: { group: { permissions: { some: { permission: { key: CorePermissions.ADMIN_ACCESS } } } } } } },
+    orderBy: { createdAt: "asc" },
+    select:  { id: true },
+  });
+  return admin?.id ?? null;
+}
+
 
 // Find the most recent unresolved case linking a user (used to decide whether a
 // ban should alert the mod team). Open + reviewed count; resolved/dismissed don't.
@@ -374,11 +388,15 @@ export const moderationService = {
     });
     if (alreadyBanned) return;
 
+    // Not the moderator whose warning tripped it: the ban would count as theirs, to
+    // lift without moderation.ban.lift.others. With no admin at all the ban still
+    // happens (unlike the opt-in multi-account scan), under whoever tripped it.
+    const issuedById = (await systemBanIssuerId()) ?? triggeredById;
     const reason = `Automatic ban — warning threshold reached`;
     let banId = "";
     await prisma.$transaction(async (tx) => {
       banId = (await tx.moderationBan.create({
-        data: { userId, issuedById: triggeredById, type, reason, status: "active", expiresAt },
+        data: { userId, issuedById, type, reason, status: "active", expiresAt },
       })).id;
       await tx.user.update({
         where: { id: userId },
@@ -564,20 +582,14 @@ export const moderationService = {
   },
 
   /** Auto-ban accounts the security scan judged to be the same person
-   *  (multi-accounting). System action: `issued_by` is a required FK and there
-   *  is no system user, so it's attributed to the oldest admin while the mod log
-   *  records SYSTEM. Bans every non-staff, not-already-banned account permanently
-   *  and alerts the mod team. Returns the banned usernames. Opt-in (§15 override)
-   *  — the caller checks `moderation.auto_ban_multiaccounts` before invoking. */
+   *  (multi-accounting). A system ban (`systemBanIssuerId`). Bans every non-staff,
+   *  not-already-banned account permanently and alerts the mod team. Returns the
+   *  banned usernames. Opt-in (§15 override) — the caller checks
+   *  `moderation.auto_ban_multiaccounts` before invoking. */
   async autoBanMultiaccounts(userIds: string[], reason: string, textKey?: string): Promise<string[]> {
     const STAFF_KEYS = await staffGroupKeys();
-    // "The oldest admin" = the longest-standing holder of admin.access.
-    const admin = await prisma.user.findFirst({
-      where:   { groups: { some: { group: { permissions: { some: { permission: { key: CorePermissions.ADMIN_ACCESS } } } } } } },
-      orderBy: { createdAt: "asc" },
-      select:  { id: true },
-    });
-    if (!admin) return [];   // no admin to attribute the ban to — skip
+    const issuerId = await systemBanIssuerId();
+    if (!issuerId) return [];   // no admin to attribute the ban to — skip
 
     const users = await prisma.user.findMany({
       where:   { id: { in: userIds } },
@@ -593,7 +605,7 @@ export const moderationService = {
       let banId = "";
       await prisma.$transaction(async (tx) => {
         banId = (await tx.moderationBan.create({
-          data: { userId: user.id, issuedById: admin.id, type: "permanent", reason, status: "active", expiresAt: null },
+          data: { userId: user.id, issuedById: issuerId, type: "permanent", reason, status: "active", expiresAt: null },
         })).id;
         await tx.user.update({ where: { id: user.id }, data: { bannedUntil: new Date("9999-12-31") } });
         await tx.moderationLog.create({
@@ -615,7 +627,7 @@ export const moderationService = {
       banned.push(user.username);
     }
 
-    if (banned.length > 0) await notifyCaseManagersOfBan(banned.join(", "), "multi_account_suspicion", admin.id);
+    if (banned.length > 0) await notifyCaseManagersOfBan(banned.join(", "), "multi_account_suspicion", issuerId);
     return banned;
   },
 
