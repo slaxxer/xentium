@@ -1,4 +1,5 @@
 import i18n from "i18next";
+import { fetchBranding } from "../hooks/useBranding";
 import { LegalConsentGate } from "../features/auth/LegalConsentGate";
 import { TwoFactorPrompt } from "../features/auth/TwoFactorPrompt";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -449,7 +450,7 @@ function FaviconSync() {
   const installed = !!install?.installed || (installError as any)?.status === 410;
   const { data } = useQuery<{ iconUrl: string | null }>({
     queryKey: ["pub-branding"],
-    queryFn:  () => api.get("/appearance/branding"),
+    queryFn:  () => fetchBranding(),
     staleTime: 300_000,
     enabled:   installed,
   });

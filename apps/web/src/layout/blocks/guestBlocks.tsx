@@ -59,7 +59,8 @@ const ON_HOME: { allowedTemplates: string[] } = { allowedTemplates: ["home"] };
 // home cards keep their own queries instead of threading a context.
 
 const useStats = () =>
-  useQuery<Stats>({ queryKey: ["guest-stats"], queryFn: () => api.get("/home/stats") }).data;
+  // The footer shows the same numbers: one key and one lifetime, so one request.
+  useQuery<Stats>({ queryKey: ["home-stats"], queryFn: () => api.get("/home/stats"), staleTime: 300_000 }).data;
 
 const useOnline = () =>
   useQuery<OnlineData>({
