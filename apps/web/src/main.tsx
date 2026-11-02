@@ -4,6 +4,7 @@ import "./lib/i18n";
 import { startIconKit } from "./lib/iconKit";
 import "./hooks/useFont"; // applies stored font to --ff-sans before first render
 import App from "./app/App";
+import { loadPluginBundles } from "./plugins/loadBundles";
 import "./plugins/host-globals"; // sets window.__XENTIUM_HOST__ before any plugin bundle loads
 import "./layout/blocks/coreBlocks";   // registers the core block catalogue before first render
 import "./layout/blocks/chromeBlocks"; // navbar + footer blocks (ADR-0005 Amendment 1)
@@ -49,22 +50,6 @@ import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
 
-// ── Runtime loader: fetch + execute an enabled plugin's compiled UMD bundle ───
-// Used in production. The bundle reads shared deps from window.__XENTIUM_HOST__
-// and registers into slotRegistry as a side effect.
-function loadPluginBundle(id: string, version?: string): Promise<void> {
-  return new Promise((resolve) => {
-    const s = document.createElement("script");
-    // Cache-bust by installed version so a plugin update always loads the new
-    // bundle (dynamically-injected scripts otherwise hit the HTTP cache).
-    s.src = `/api/meta/plugin-web/${id}${version ? `?v=${encodeURIComponent(version)}` : ""}`;
-    s.async = false; // preserve registration order
-    s.onload = () => resolve();
-    s.onerror = () => { console.error(`Failed to load plugin web bundle: ${id}`); resolve(); };
-    document.head.appendChild(s);
-  });
-}
-
 // ── Bootstrap: check enabled plugins, then render ─────────────────────────────
 async function bootstrap() {
   // The site's FontAwesome kit, if its admin has one. Started FIRST and never
@@ -107,13 +92,9 @@ async function bootstrap() {
     await loadDevPlugins(enabledIds);
     // Any enabled plugin without a build-time HMR entry (e.g. an uploaded
     // .xtplugin) is runtime-loaded from its compiled bundle, exactly like prod.
-    for (const p of enabled) {
-      if (!DEV_PLUGIN_IDS.includes(p.id)) await loadPluginBundle(p.id, p.version);
-    }
+    await loadPluginBundles(enabled.filter((p) => !DEV_PLUGIN_IDS.includes(p.id)));
   } else {
-    for (const p of enabled) {
-      await loadPluginBundle(p.id, p.version);
-    }
+    await loadPluginBundles(enabled);
   }
 
   // Every plugin slot contribution becomes its own layout block, so an admin can

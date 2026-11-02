@@ -1,6 +1,35 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+
+/**
+ * Write `.br` and `.gz` next to every text file of the build, for the API to serve
+ * (apps/api/src/app/serveWeb.ts `servePrecompressed`). index.html stays out: the API
+ * rewrites it per request, and compresses that answer itself.
+ */
+function precompress(): Plugin {
+  const TEXT = /\.(js|css|json|svg|webmanifest|txt)$/;
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+    const file = resolve(dir, name);
+    return statSync(file).isDirectory() ? walk(file) : [file];
+  });
+  return {
+    name: "xentium-precompress",
+    apply: "build",
+    closeBundle() {
+      for (const file of walk(resolve(__dirname, "dist"))) {
+        if (!TEXT.test(file) || statSync(file).size < 1024) continue;
+        const bytes = readFileSync(file);
+        writeFileSync(`${file}.br`, brotliCompressSync(bytes, {
+          params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length },
+        }));
+        writeFileSync(`${file}.gz`, gzipSync(bytes, { level: 9 }));
+      }
+    },
+  };
+}
 
 /**
  * Dev parity for production SEO serving (apps/api/src/app/serveWeb.ts): injects
@@ -53,7 +82,7 @@ function seoMetaDev(): Plugin {
 const API_URL = process.env.XT_API_URL ?? "http://localhost:4000";
 
 export default defineConfig({
-  plugins: [react(), seoMetaDev()],
+  plugins: [react(), seoMetaDev(), precompress()],
   resolve: {
     alias: {
       "@web/lib":        resolve(__dirname, "src/lib"),

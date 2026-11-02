@@ -46,6 +46,7 @@ import { extractedDir } from "../core/plugin-engine/plugin-engine.js";
 import { prisma } from "../infrastructure/db.js";
 import { globalApiLimiter } from "../shared/middleware/rateLimit.js";
 import { mountWebApp } from "./serveWeb.js";
+import { compressResponses } from "../shared/middleware/compress.js";
 import { registerCoreSources } from "../modules/seo/seo.core-sources.js";
 import { robots as seoRobots, sitemap as seoSitemap } from "../modules/seo/seo.service.js";
 import { addonsAdminRouter, addonsPublicRouter } from "../modules/addons/addons.routes.js";
@@ -93,6 +94,9 @@ export function createApp(): Express {
     origin: isProd ? env.APP_URL : 'http://localhost:5173',
     credentials: true,
   }));
+
+  // Outgoing only. Incoming compressed bodies stay refused, on the next line.
+  app.use(compressResponses);
 
   // Before every parser, core's and any plugin's: no compressed bodies (CVE-2026-111497).
   app.use(rejectEncodedBodies);

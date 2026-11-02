@@ -101,3 +101,11 @@ export function nodeSecurityUpdate(detected: string): string | null {
 export function displayVersion(v: string): string {
   return v.replace(/(\.0)+$/, '');
 }
+
+/**
+ * Where a plugin's web bundle is served. The app's loader and the page's preload tag
+ * must name the SAME URL, or the browser downloads the bundle twice.
+ */
+export function pluginWebUrl(id: string, version?: string | null): string {
+  return `/api/meta/plugin-web/${id}${version ? `?v=${encodeURIComponent(version)}` : ""}`;
+}

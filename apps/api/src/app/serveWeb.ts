@@ -1,7 +1,9 @@
-import express, { type Express, type Request, type Response } from "express";
+import express, { type Express, type Request, type RequestHandler, type Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
+import { pluginWebUrl } from "@xentium/contracts";
 import { env, isProd } from "../config/env.js";
+import { prisma } from "../infrastructure/db.js";
 import { appearanceService, parseColourwayId } from "../modules/appearance/appearance.service.js";
 import { layoutService } from "../modules/layouts/layout.service.js";
 import { headFor, renderHead } from "../modules/seo/seo.service.js";
@@ -99,6 +101,57 @@ export async function injectLayouts(html: string, req: Request): Promise<string>
   return html.replace(/<\/head>/i, () => `    ${tag}\n  </head>`);
 }
 
+/**
+ * Tell the browser about the enabled plugins' bundles with the HTML, so they download
+ * from the start instead of after the app's own JavaScript has loaded and asked which
+ * plugins there are. Downloading only: the app still runs them, in order (loadBundles.ts).
+ */
+export async function injectPluginPreloads(html: string): Promise<string> {
+  const plugins = await prisma.installedPlugin.findMany({
+    where:  { status: "enabled" },
+    select: { id: true, installedVersion: true, manifest: true },
+  });
+  const tags = plugins
+    .filter((p) => (p.manifest as { entrypoints?: { web?: string } } | null)?.entrypoints?.web)
+    .map((p) => `<link rel="preload" as="script" href="${escapeAttr(pluginWebUrl(p.id, p.installedVersion))}">`);
+  if (tags.length === 0) return html;
+  return html.replace(/<\/head>/i, () => `    ${tags.join("\n    ")}\n  </head>`);
+}
+
+/** Every file in a directory, as URL paths from its root. */
+function listFiles(root: string, dir = ""): string[] {
+  return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => {
+    const rel = `${dir}/${e.name}`;
+    return e.isDirectory() ? listFiles(root, rel) : [rel];
+  });
+}
+
+const ENCODINGS = [["br", ".br"], ["gzip", ".gz"]] as const;
+
+/**
+ * Answer a build file from the copy compressed at build time (apps/web/vite.config.ts,
+ * `precompress`) when the client takes that encoding: better ratios than compressing
+ * per request, at no cost per visitor. The list is read once, so a request never
+ * touches the disk to find out.
+ */
+export function servePrecompressed(webDist: string): RequestHandler {
+  const files = new Set(listFiles(webDist));
+  return (req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return next();
+    const variants = ENCODINGS.filter(([, ext]) => files.has(req.path + ext));
+    if (variants.length === 0) return next();
+    res.vary("Accept-Encoding");
+    // Our order, not the client's: browsers list gzip first and brotli is smaller.
+    const hit = variants.find(([name]) => req.acceptsEncodings(name));
+    if (!hit) return next();
+    res.setHeader("Content-Encoding", hit[0]);
+    // By the original's name: the static handler would otherwise type it as `.br`.
+    res.type(path.basename(req.path));
+    req.url = req.url.replace(req.path, req.path + hit[1]);
+    next();
+  };
+}
+
 // Match every path the SPA owns — i.e. everything except the API and uploads,
 // which are handled by their own routers. (Express 5 requires a RegExp here;
 // a bare "*" is no longer a valid route pattern.)
@@ -125,6 +178,8 @@ export function mountWebApp(app: Express): void {
 
   const template = fs.readFileSync(indexPath, "utf8");
 
+  app.use(servePrecompressed(webDist));
+
   // Content-hashed build assets — safe to cache hard (Vite fingerprints names).
   app.use(
     express.static(webDist, {
@@ -146,6 +201,7 @@ export function mountWebApp(app: Express): void {
         // instance) must not cost the page, only the early paint.
         html = await injectThemeCss(html, req).catch(() => html);
         html = await injectLayouts(html, req).catch(() => html);
+        html = await injectPluginPreloads(html).catch(() => html);
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache"); // per-request canonical; keep fresh
         res.send(html);
