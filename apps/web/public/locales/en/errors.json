@@ -39,7 +39,7 @@
   "XEC-MOD-4101": "Pick one of the templates. Warnings and bans can only be sent from a template.",
   "XEC-MOD-4102": "This content is not by the member you are acting on.",
   "XEC-MOD-4103": "This template mentions the content it is about. Use it from that content, or pick another template.",
-  "XEC-MOD-4104": "Only the moderator who issued this ban can lift it. Lifting someone else's ban, or one the system issued, needs the permission to lift others' bans.",
+  "XEC-MOD-4104": "You can only lift bans you issued yourself. Lifting one issued by someone else, or by the system, needs the permission to lift others' bans.",
   "XEC-USER-4017": "Please enter a real date of birth: after 1900 and before today.",
   "XEC-USER-4018": "One of your profile answers isn't accepted: check its length, or pick one of the options.",
   "XEC-USER-4019": "You're not old enough to sign up here yet.",

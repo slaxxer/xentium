@@ -26,7 +26,7 @@ export async function assertMayLiftBan(ban: { issuedById: string }, actorId: str
   if (await hasPermission(actorId, CorePermissions.MODERATION_BAN_LIFT_OTHERS)) return;
   throw new XentiumError({
     code: XEC.MOD_LIFT_OTHERS_FORBIDDEN, httpStatus: 403,
-    message: "Only the moderator who issued this ban can lift it",
+    message: "You can only lift bans you issued yourself, unless you hold moderation.ban.lift.others",
   });
 }
 
