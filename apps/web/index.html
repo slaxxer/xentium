@@ -10,9 +10,28 @@
     <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg" />
     <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- The first thing a visitor sees, drawn with no JavaScript in the site's own colours
+         (the stylesheet above the app's is already theirs). Shown whenever the app has
+         nothing in #root: before it starts, and while it waits. Deliberately plain: an
+         admin can arrange any page, so it cannot promise a page's real shape. -->
+    <style>
+      #root:not(:empty) + #xt-boot { display: none; }
+      .xt-boot__bar { height: 4rem; background: var(--c-card); border-bottom: 1px solid var(--c-border); }
+      .xt-boot__page { display: grid; gap: 1rem; max-width: 80rem; margin: 2rem auto; padding: 0 1rem; }
+      .xt-boot__card { height: 10rem; background: var(--c-card); border: 1px solid var(--c-border); border-radius: var(--card-radius); animation: xt-boot-pulse 1.6s ease-in-out infinite; }
+      @keyframes xt-boot-pulse { 50% { opacity: .55; } }
+      @media (prefers-reduced-motion: reduce) { .xt-boot__card { animation: none; } }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="xt-boot" aria-hidden="true">
+      <div class="xt-boot__bar"></div>
+      <div class="xt-boot__page">
+        <div class="xt-boot__card"></div>
+        <div class="xt-boot__card"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
