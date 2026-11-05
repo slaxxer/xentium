@@ -8,11 +8,17 @@ from here to 1.0.0 we only ship fixes.
 
 - **The first visit loads much faster.** Xentium now compresses what it sends, so sites
   behind a default nginx setup no longer send JavaScript and CSS at full size. Plugin
-  bundles download together instead of one after another, and the home page asks for its
-  stats and branding once.
+  bundles download together instead of one after another.
   - In our test (simulated slow 4G, guest home page, 10 add-ons), first content went from
     25.6 s to 6.9 s, first paint from 10.0 s to 2.3 s, and the download from 6.2 MB to
     2.7 MB. A reload went from 2.5 s to 1.2 s. Your numbers depend on your site and setup.
+- **Pages ask your server for much less.** A page now brings its startup data with it
+  instead of fetching each piece separately. In our test (10 add-ons) the calls behind a
+  home page went from 35 to 20 for guests and from 41 to 28 for members.
+- **An open tab is quieter.** It went from about seven background requests a minute to
+  about three. Maintenance mode now reaches open pages the moment you switch it.
+- **The editor loads when it is needed.** Visitors on pages with no article text or editor
+  no longer download it, including on add-on pages, with no update to the add-on.
 - **A plain page outline shows while the app loads**, in your site's colours, instead of a
   blank page.
 - **Lifting someone else's ban takes its own permission,** `moderation.ban.lift.others`.
@@ -31,6 +37,8 @@ from here to 1.0.0 we only ship fixes.
   warning tripped the ladder could lift the ban without holding the permission above.
 - **An expired sign-in no longer locks admins out during maintenance.** The ACP stopped
   working 15 minutes after the last token renewal, until you reloaded the page.
+- **Article text no longer risks blanking the page.** A timing fault in how it is drawn
+  could take the whole page down for a signed-in reader.
 - **"Check now" on the Updates page also checks for a new Xentium,** not only for add-ons.
 - **A licence with no update end date reads "Lifetime"** in ACP → License, instead of a dash.
 
