@@ -14,7 +14,7 @@
  * that collapses to one row until it is needed.
  */
 import { forwardRef, useImperativeHandle, useRef, type ReactNode } from "react";
-import { Composer, type ComposerHandle, type ComposerVariant } from "./composer/Composer";
+import { Composer, type ComposerHandle, type ComposerVariant } from "./composer/LazyComposer";
 
 export interface MiniEditorHandle {
   clear:   () => void;

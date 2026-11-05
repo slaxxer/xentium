@@ -43,7 +43,7 @@ import * as webForumEditor from "@web/components/ForumEditor";
 // The composer itself, for a plugin page that wants a variant or the tools on top
 // (the forum's thread composer does). `webMiniEditor` / `webForumEditor` stay as the
 // adapters shipped bundles already import.
-import * as webComposer from "@web/components/composer/Composer";
+import * as webComposer from "@web/components/composer/LazyComposer";
 import * as webRichHtml from "@web/components/RichHtml";
 import * as webWarnTemplateSelect from "@web/components/WarnTemplateSelect";
 import * as webConsent from "@web/lib/consent";

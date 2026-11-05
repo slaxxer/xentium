@@ -37,7 +37,7 @@ import { userCan } from "../../lib/authStore";
 import { swalToast, apiErrorMessage } from "../../lib/swal";
 import { openDialog } from "../../lib/dialog";
 import { ArticleContent } from "./components/ArticleContent";
-import { Composer, type ComposerHandle } from "../../components/composer/Composer";
+import { Composer, type ComposerHandle } from "../../components/composer/LazyComposer";
 import { UserAvatar } from "../../components/UserAvatar";
 import { Avatar } from "../../components/Avatar";
 import { UserBadges } from "../../components/UserBadges";

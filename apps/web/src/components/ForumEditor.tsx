@@ -13,7 +13,7 @@
  * A caller that passes no `onAttach` gets a disabled paperclip with a reason.
  */
 import { forwardRef, useImperativeHandle, useRef } from "react";
-import { Composer, type ComposerHandle } from "./composer/Composer";
+import { Composer, type ComposerHandle } from "./composer/LazyComposer";
 
 export interface ForumEditorHandle {
   getHTML:    () => string;

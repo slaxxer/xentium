@@ -19,7 +19,7 @@ import {
   articlesApi,
   type ArticleListItem,
 } from "../../lib/articlesApi";
-import { Composer, type ComposerHandle } from "../../components/composer/Composer";
+import { Composer, type ComposerHandle } from "../../components/composer/LazyComposer";
 import { Username } from "../../components/Username";
 import { slotRegistry } from "../../plugins/slotRegistry";
 import "./ProfilePage.scss";
