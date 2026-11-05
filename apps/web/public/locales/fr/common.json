@@ -193,6 +193,17 @@
     },
     "updatesLabel": "Actualités :",
     "staffSignIn": "Connexion équipe",
+    "linkName": {
+      "link": "Lien",
+      "discord": "Discord",
+      "x": "X",
+      "github": "GitHub",
+      "mastodon": "Mastodon",
+      "telegram": "Telegram",
+      "youtube": "YouTube",
+      "status": "Page d'état",
+      "email": "Écrivez-nous"
+    },
     "autoRefreshNote": "Cette page se recharge d'elle-même dès que nous avons terminé, inutile de l'actualiser.",
     "code": "Code d’authentification"
   },

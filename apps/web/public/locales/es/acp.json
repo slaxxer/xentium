@@ -477,10 +477,12 @@
       },
       "links": {
         "label": "Dónde seguir las novedades",
-        "desc": "Aparecen como pequeños enlaces con icono en el pie de la pantalla de mantenimiento.",
+        "desc": "Aparecen como enlaces con nombre al pie de la pantalla de mantenimiento. Usa https:// o mailto:.",
         "add": "Añadir enlace",
         "remove": "Quitar enlace",
-        "cycleIcon": "Cambiar icono"
+        "cycleIcon": "Cambiar icono",
+        "nameLabel": "Nombre del enlace",
+        "urlLabel": "Dirección del enlace"
       },
       "staffLink": {
         "label": "Enlace de acceso del equipo",

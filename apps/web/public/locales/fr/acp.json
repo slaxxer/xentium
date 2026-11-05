@@ -477,10 +477,12 @@
       },
       "links": {
         "label": "Où suivre les actualités",
-        "desc": "Affichés comme petits liens à icône dans le pied de l'écran de maintenance.",
+        "desc": "Affichés comme liens nommés en bas de l'écran de maintenance. Utilisez https:// ou mailto:.",
         "add": "Ajouter un lien",
         "remove": "Supprimer le lien",
-        "cycleIcon": "Changer l'icône"
+        "cycleIcon": "Changer l'icône",
+        "nameLabel": "Nom du lien",
+        "urlLabel": "Adresse du lien"
       },
       "staffLink": {
         "label": "Lien de connexion équipe",

@@ -71,7 +71,18 @@
     },
     "updatesLabel": "Updates:",
     "staffSignIn": "Staff sign-in",
-    "autoRefreshNote": "This page brings itself back the moment we're done — no need to reload.",
+    "linkName": {
+      "link": "Link",
+      "discord": "Discord",
+      "x": "X",
+      "github": "GitHub",
+      "mastodon": "Mastodon",
+      "telegram": "Telegram",
+      "youtube": "YouTube",
+      "status": "Status page",
+      "email": "Email us"
+    },
+    "autoRefreshNote": "This page brings itself back the moment we're done. No need to reload.",
     "code": "Authenticator code"
   },
   "footer": {

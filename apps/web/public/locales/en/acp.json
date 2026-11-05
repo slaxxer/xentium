@@ -477,10 +477,12 @@
       },
       "links": {
         "label": "Where to follow updates",
-        "desc": "Shown as small icon links in the footer of the maintenance screen.",
+        "desc": "Shown as named links at the bottom of the maintenance screen. Use https:// or mailto:.",
         "add": "Add link",
         "remove": "Remove link",
-        "cycleIcon": "Change icon"
+        "cycleIcon": "Change icon",
+        "nameLabel": "Link name",
+        "urlLabel": "Link address"
       },
       "staffLink": {
         "label": "Staff sign-in link",

@@ -55,3 +55,27 @@ describe("maintenance texts", () => {
     expect([s.title, s.message, s.progress.label]).toEqual(["Kurze Pause", "Wir ziehen auf einen neuen Server um.", "Datenbank"]);
   });
 });
+
+describe("maintenance links", () => {
+  afterEach(async () => {
+    await prisma.setting.deleteMany({ where: { key: "maintenance.links" } });
+    bustSettingsCache();
+  });
+
+  it("lets web and mail links through, and nothing that could run", async () => {
+    await prisma.setting.create({
+      data: {
+        key: "maintenance.links",
+        value: [
+          { icon: "status", label: "Status", url: "https://example.test" },
+          { icon: "email", label: "Mail", url: "mailto:team@example.test" },
+          { icon: "link", label: "Bad", url: "javascript:alert(1)" },
+          { icon: "link", label: "Bad", url: "data:text/html,x" },
+        ],
+      },
+    });
+    bustSettingsCache();
+    const { links } = await maintenanceService.getStatus();
+    expect(links.map((l) => l.url)).toEqual(["https://example.test", "mailto:team@example.test"]);
+  });
+});

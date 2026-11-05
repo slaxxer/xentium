@@ -31,6 +31,12 @@ from here to 1.0.0 we only ship fixes.
 - **A ban can be lifted from its Moderation Log entry.** Bans still in force are marked
   "Still active".
 
+- **A new maintenance page.** A status sheet now rests over the outline of your site, so
+  visitors can see it is only paused. It has everything the old one had: countdown, steps or
+  progress bar, affected services, your links and staff sign-in.
+- **Maintenance links show their names**, and you can now name them in the settings and
+  link to an email address (`mailto:`).
+
 ### Fixed
 
 - **Automatic bans from the warning ladder count as system bans.** The moderator whose

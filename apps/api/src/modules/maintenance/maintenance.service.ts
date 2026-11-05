@@ -138,9 +138,9 @@ function normaliseLinks(v: unknown): MaintenanceLink[] {
     .map((raw) => {
       const o = (raw ?? {}) as Record<string, unknown>;
       const url = str(o.url, 500);
-      // Only absolute http(s) links leave this endpoint — a javascript: URL in a
+      // Only http(s) and mailto links leave this endpoint — a javascript: URL in a
       // setting must never reach an anchor on the public screen.
-      if (!/^https?:\/\//i.test(url)) return null;
+      if (!/^(https?:\/\/|mailto:)/i.test(url)) return null;
       const icon = typeof o.icon === "string" && LINK_ICONS.has(o.icon)
         ? (o.icon as MaintenanceLinkIcon)
         : "link";

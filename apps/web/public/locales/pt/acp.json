@@ -477,10 +477,12 @@
       },
       "links": {
         "label": "Onde acompanhar as novidades",
-        "desc": "Mostrados como pequenas ligações com ícone no rodapé do ecrã de manutenção.",
+        "desc": "Mostrados como ligações com nome no fundo do ecrã de manutenção. Use https:// ou mailto:.",
         "add": "Adicionar ligação",
         "remove": "Remover ligação",
-        "cycleIcon": "Alterar ícone"
+        "cycleIcon": "Alterar ícone",
+        "nameLabel": "Nome da ligação",
+        "urlLabel": "Endereço da ligação"
       },
       "staffLink": {
         "label": "Ligação de acesso da equipa",

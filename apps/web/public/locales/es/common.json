@@ -193,6 +193,17 @@
     },
     "updatesLabel": "Novedades:",
     "staffSignIn": "Acceso del equipo",
+    "linkName": {
+      "link": "Enlace",
+      "discord": "Discord",
+      "x": "X",
+      "github": "GitHub",
+      "mastodon": "Mastodon",
+      "telegram": "Telegram",
+      "youtube": "YouTube",
+      "status": "Página de estado",
+      "email": "Escríbenos"
+    },
     "autoRefreshNote": "Esta página vuelve sola en cuanto terminemos, no hace falta recargar.",
     "code": "Código de autenticación"
   },

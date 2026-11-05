@@ -477,10 +477,12 @@
       },
       "links": {
         "label": "Wo es Neuigkeiten gibt",
-        "desc": "Erscheinen als kleine Symbol-Links in der Fußzeile des Wartungsbildschirms.",
+        "desc": "Erscheinen als benannte Links unten auf dem Wartungsbildschirm. Mit https:// oder mailto:.",
         "add": "Link hinzufügen",
         "remove": "Link entfernen",
-        "cycleIcon": "Symbol ändern"
+        "cycleIcon": "Symbol ändern",
+        "nameLabel": "Name des Links",
+        "urlLabel": "Adresse des Links"
       },
       "staffLink": {
         "label": "Link zur Team-Anmeldung",

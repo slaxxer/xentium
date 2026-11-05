@@ -675,3 +675,10 @@
 }
 .set-row.is-error .inp,
 .set-row.is-error .acp-input { border-color: var(--c-danger); }
+
+/* A link's name and address, one over the other: an address needs the width. */
+.mnt-linkfields {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px;
+  // The row's inputs flex along its width; here that axis is the height.
+  .inp { flex: none; width: 100%; height: 38px; }
+}
