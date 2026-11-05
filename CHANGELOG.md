@@ -45,6 +45,8 @@ from here to 1.0.0 we only ship fixes.
   working 15 minutes after the last token renewal, until you reloaded the page.
 - **Staff can sign in from the maintenance page with a username.** Its form only took an email
   address, even on sites set to sign in by username. It now follows ACP → Settings → Login.
+- **The account page follows your content width.** It kept a fixed width when you changed
+  Content width in Theme Studio.
 - **Article text no longer risks blanking the page.** A timing fault in how it is drawn
   could take the whole page down for a signed-in reader.
 - **"Check now" on the Updates page also checks for a new Xentium,** not only for add-ons.

@@ -12,7 +12,7 @@
  */
 
 .account-page {
-  max-width: 1240px;
+  max-width: var(--content-max);
   margin: 0 auto;
   padding: var(--sp-8) var(--sp-6) var(--sp-16);
 
