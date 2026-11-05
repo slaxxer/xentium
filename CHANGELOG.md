@@ -1,38 +1,50 @@
-## 1.0.0-rc.4
+## 1.0.0-rc.5
 
-The fourth release candidate for 1.0.0: a redesigned Marketplace page, listings in your
-language, and maintenance mode that no longer cuts off services other sites depend on.
+The fifth release candidate for 1.0.0: a much faster first load, clearer rules for lifting
+bans, and members can now see their own bans.
 
 ### Changed
 
-- **ACP → Extensions → Marketplace is redesigned.**
-  - A licence strip says how many of the paid listings your licence covers, and folds
-    out exactly what it grants.
-  - One toolbar holds the Plugins and Themes tabs with their counts, the search, and
-    filters for All, Enabled, Available and Free.
-  - Every card is the same height, with the listing's own icon and colour, how closely
-    it was reviewed, the price, and the one action that fits: Enabled, Enable, Install,
-    or Buy, which opens the listing in the store.
-  - Themes keep their screenshot, preview and the warning about pieces your site can't
-    show yet.
-- **The Marketplace speaks your language.** Listing descriptions come in the language
-  you use the ACP in wherever the store has a translation, and in English otherwise.
+- **The first visit loads much faster.** Xentium now compresses what it sends, so sites
+  behind a default nginx setup no longer send JavaScript and CSS at full size. Plugin
+  bundles download together instead of one after another, and the home page asks for its
+  stats and branding once.
+  - In our test (simulated slow 4G, guest home page, 10 add-ons), first content went from
+    25.6 s to 6.9 s, first paint from 10.0 s to 2.3 s, and the download from 6.2 MB to
+    2.7 MB. A reload went from 2.5 s to 1.2 s. Your numbers depend on your site and setup.
+- **A plain page outline shows while the app loads**, in your site's colours, instead of a
+  blank page.
+- **Lifting someone else's ban takes its own permission,** `moderation.ban.lift.others`.
+  Anyone who may ban can still lift their own bans. A ban from another moderator or from
+  the system needs the new permission, wherever it is lifted. Administrators and
+  Supermoderators have it by default.
+- **Members can see their own bans** on their profile's Warnings tab: who issued each one,
+  or that it was automatic, and how it ended. IP addresses stay with staff. Ban
+  notifications link to that entry.
+- **A ban can be lifted from its Moderation Log entry.** Bans still in force are marked
+  "Still active".
 
 ### Fixed
 
-- **Maintenance mode no longer cuts off what other sites depend on.** It closed every
-  part of the site to everyone but admins, including routes that other sites or payment
-  providers call. An add-on can now keep those few routes open while the rest of the
-  site is in maintenance.
+- **Automatic bans from the warning ladder count as system bans.** The moderator whose
+  warning tripped the ladder could lift the ban without holding the permission above.
+- **An expired sign-in no longer locks admins out during maintenance.** The ACP stopped
+  working 15 minutes after the last token renewal, until you reloaded the page.
+- **"Check now" on the Updates page also checks for a new Xentium,** not only for add-ons.
+- **A licence with no update end date reads "Lifetime"** in ACP → License, instead of a dash.
 
-### For plugin developers
+### Security
 
-- `ctx.keepOpenDuringMaintenance(prefixes)` keeps routes that machines call (other
-  sites, webhooks, feeds) reachable while the site is in maintenance. See "Staying
-  reachable in maintenance" in the plugin extension points.
-- Marketplace listings can carry `icon`, `accentColor` and `storeUrl`.
+- Updated dependencies with known vulnerabilities, including `body-parser`, `qs` and
+  `undici`. We found no way to exploit them on a Xentium site: compressed request bodies
+  were already refused, and `undici` is only used by test and docs tooling.
 
 ## Upgrading
 
-- Update from the ACP or run `npx xentium update 1.0.0-rc.4` in your site's folder.
+- Update from the ACP or run `npx xentium update 1.0.0-rc.5` in your site's folder.
   No database changes.
+- **If you have moderators who lift other moderators' bans,** give their group
+  `moderation.ban.lift.others` in ACP → Permissions. Without it they can only lift bans
+  they issued themselves.
+- Automatic bans issued before this version keep the moderator recorded on them, so that
+  moderator can still lift them.
