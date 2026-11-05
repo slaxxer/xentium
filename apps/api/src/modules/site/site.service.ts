@@ -46,6 +46,38 @@ function siteAlert(s: Record<string, unknown>) {
 }
 
 export const siteService = {
+  /** The public navigation: active links, the ones whose feature is off left out. */
+  async getNavItems() {
+const items = await prisma.navItem.findMany({
+      where: { isActive: true },
+      orderBy: { position: "asc" },
+      select: {
+        id: true, label: true, url: true, position: true,
+        isActive: true, isSystem: true, openInNewTab: true, visibility: true,
+        placement: true, parentId: true,
+      },
+    });
+    // Hide core section links whose feature flag is off (Home/Articles/Members).
+    const config = await siteService.getConfig();
+    const urlFeature: Record<string, FeatureKey> = {
+      "/": "home", "/articles": "articles", "/members": "members",
+    };
+    const visible = items.filter((i) => {
+      const feature = urlFeature[i.url];
+      return !feature || config.features[feature];
+    });
+    // Links under another (its dropdown) ride on their parent as `children`, in
+    // position order; a child whose parent is hidden or gone is not shown.
+    const top = visible.filter((i) => !i.parentId);
+    const ids = new Set(top.map((i) => i.id));
+    return top.map(({ parentId: _p, ...item }) => ({
+      ...item,
+      children: visible.filter((c) => c.parentId === item.id && ids.has(c.parentId))
+        .map(({ parentId: _c, ...child }) => child),
+    }));
+  },
+
+
   /** Public site config: feature flags + the resolved landing route + the set of
    *  landing destinations that actually exist right now (enabled core sections +
    *  active plugin nav items — so e.g. Forum only appears when its plugin is on). */

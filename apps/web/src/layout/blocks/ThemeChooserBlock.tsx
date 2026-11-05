@@ -29,6 +29,7 @@
  * to that theme in that colourway, which reloads like any theme switch.
  */
 import { useEffect, useState } from "react";
+import { takeBootValue } from "../../lib/bootData";
 import { useTranslation } from "react-i18next";
 import { FontAwesomeIcon } from "../../components/Icon";
 import { faPalette, faXmark, faCheck } from "@fortawesome/free-solid-svg-icons";
@@ -67,7 +68,8 @@ export function ThemeChooser() {
 
   useEffect(() => {
     let alive = true;
-    api.get<{ themes: InstalledTheme[] }>("/themes/choices")
+    const inPage = takeBootValue("themes") as { themes: InstalledTheme[] } | undefined;
+    (inPage ? Promise.resolve(inPage) : api.get<{ themes: InstalledTheme[] }>("/themes/choices"))
       .then((r) => { if (alive) setThemes(r.themes); })
       // A site that cannot answer simply has no chooser. This is a footer control,
       // not something worth an error message in front of a reader.

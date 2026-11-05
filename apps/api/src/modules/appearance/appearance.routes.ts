@@ -303,34 +303,38 @@ const EXT: Record<string, string> = {
 };
 
 // Public — returns current branding settings
+export async function publicBranding() {
+  const [navbar, icon, logoText, iconKit, iconStyle] = await Promise.all([
+    prisma.setting.findUnique({ where: { key: "appearance.logo.navbar" } }),
+    prisma.setting.findUnique({ where: { key: "appearance.logo.icon"   } }),
+    prisma.setting.findUnique({ where: { key: "appearance.logo.text"   } }),
+    prisma.setting.findUnique({ where: { key: "appearance.icons.kit"   } }),
+    prisma.setting.findUnique({ where: { key: "appearance.icons.style" } }),
+  ]);
+  const toUrl = (row: { value: unknown } | null) => {
+    const v = row?.value as string | null;
+    if (!v) return null;
+    return v.startsWith("http") ? v : `/uploads/${v}`;
+  };
+  return {
+    navbarUrl:  toUrl(navbar),
+    iconUrl:    toUrl(icon),
+    logoText:   (logoText?.value as string | null) ?? null,
+    // ⚠ Validated on the way OUT too, not just when it was written. This value
+    // becomes a `<script src>` in every visitor's browser, and a settings row can
+    // arrive from a restored backup or a hand-edited database — the write path is
+    // not the only way one appears.
+    iconKitUrl: parseKitUrl(iconKit?.value),
+    // ⚠ Also normalised on the way out: an unknown style must read as "solid",
+    // which is the bundled free set, rather than emitting a class nothing defines
+    // and leaving every icon on the page blank.
+    iconStyle: isIconStyle(iconStyle?.value) ? iconStyle!.value : DEFAULT_ICON_STYLE,
+  };
+}
+
 appearanceRouter.get("/branding", async (_req, res, next) => {
   try {
-    const [navbar, icon, logoText, iconKit, iconStyle] = await Promise.all([
-      prisma.setting.findUnique({ where: { key: "appearance.logo.navbar" } }),
-      prisma.setting.findUnique({ where: { key: "appearance.logo.icon"   } }),
-      prisma.setting.findUnique({ where: { key: "appearance.logo.text"   } }),
-      prisma.setting.findUnique({ where: { key: "appearance.icons.kit"   } }),
-      prisma.setting.findUnique({ where: { key: "appearance.icons.style" } }),
-    ]);
-    const toUrl = (row: { value: unknown } | null) => {
-      const v = row?.value as string | null;
-      if (!v) return null;
-      return v.startsWith("http") ? v : `/uploads/${v}`;
-    };
-    res.json({
-      navbarUrl:  toUrl(navbar),
-      iconUrl:    toUrl(icon),
-      logoText:   (logoText?.value as string | null) ?? null,
-      // ⚠ Validated on the way OUT too, not just when it was written. This value
-      // becomes a `<script src>` in every visitor's browser, and a settings row can
-      // arrive from a restored backup or a hand-edited database — the write path is
-      // not the only way one appears.
-      iconKitUrl: parseKitUrl(iconKit?.value),
-      // ⚠ Also normalised on the way out: an unknown style must read as "solid",
-      // which is the bundled free set, rather than emitting a class nothing defines
-      // and leaving every icon on the page blank.
-      iconStyle: isIconStyle(iconStyle?.value) ? iconStyle!.value : DEFAULT_ICON_STYLE,
-    });
+    res.json(await publicBranding());
   } catch (err) { next(err); }
 });
 

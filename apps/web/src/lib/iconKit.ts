@@ -19,6 +19,7 @@
  * to re-render it, which reads as "the setting did nothing".
  */
 import { useSyncExternalStore } from "react";
+import { takeBootValue } from "./bootData";
 import { DEFAULT_ICON_STYLE, isIconStyle, iconStyleClasses } from "@xentium/contracts";
 import { declareConsent, hasConsent, onConsentChange } from "./consent";
 
@@ -160,9 +161,12 @@ export function startIconKit(): void {
     }
   } catch { /* private mode, blocked or corrupt storage — the fetch below still runs */ }
 
-  const branding = fetch("/api/appearance/branding", { credentials: "include" })
-    .then((r) => (r.ok ? r.json() as Promise<BootBranding> : null))
-    .catch(() => null);
+  const inPage = takeBootValue("branding") as BootBranding | undefined;
+  const branding = inPage
+    ? Promise.resolve(inPage)
+    : fetch("/api/appearance/branding", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() as Promise<BootBranding> : null))
+      .catch(() => null);
   bootBranding = branding;
 
   void branding

@@ -5,6 +5,7 @@ import { startIconKit } from "./lib/iconKit";
 import "./hooks/useFont"; // applies stored font to --ff-sans before first render
 import App from "./app/App";
 import { loadPluginBundles } from "./plugins/loadBundles";
+import { takeBootValue } from "./lib/bootData";
 import "./plugins/host-globals"; // sets window.__XENTIUM_HOST__ before any plugin bundle loads
 import "./layout/blocks/coreBlocks";   // registers the core block catalogue before first render
 import "./layout/blocks/chromeBlocks"; // navbar + footer blocks (ADR-0005 Amendment 1)
@@ -69,11 +70,14 @@ async function bootstrap() {
   let enabledIds: string[] = [];
   let pluginLoadFailed = false;
   try {
-    const res = await fetch("/api/meta/enabled-plugins", { credentials: "include" });
-    if (res.ok) {
-      enabled = await res.json();
-      enabledIds = enabled.map((p) => p.id);
+    const inPage = takeBootValue("plugins");
+    if (inPage) {
+      enabled = inPage;
+    } else {
+      const res = await fetch("/api/meta/enabled-plugins", { credentials: "include" });
+      if (res.ok) enabled = await res.json();
     }
+    enabledIds = enabled.map((p) => p.id);
   } catch {
     // API unreachable (e.g. installer hasn't run yet, or transient outage) — no plugins active.
     // Set a flag so the app can warn the user if needed.

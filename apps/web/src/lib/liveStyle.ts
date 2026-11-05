@@ -95,6 +95,9 @@ export async function loadTokenCss(opts: { draft?: boolean } = {}): Promise<void
    * is the point — the reader's choice must survive the admin publishing.
    */
   const themed = viewerStyleParam();
+  // The server wrote this visitor's stylesheet into the page moments ago. The stream
+  // reports a newer version if there is one.
+  if (document.getElementById(STYLE_ID)) { reconcile(); return; }
   await fetchTokenCss(themed ? `/api/appearance/css?${themed}` : "/api/appearance/css");
 }
 

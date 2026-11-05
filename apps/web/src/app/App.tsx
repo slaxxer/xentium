@@ -28,6 +28,7 @@ import { useSiteConfig, type FeatureKey } from "../hooks/useSiteConfig";
 import { useMaintenance } from "../features/maintenance/useMaintenance";
 import { MaintenancePage } from "../features/maintenance/MaintenancePage";
 import { api, onApiWrite } from "../lib/api";
+import { seedBootQueries } from "../lib/bootData";
 import { setBadgeShadows, type GroupShadowConfig } from "../lib/badgeShadow";
 import { setRankImages } from "../lib/rankImage";
 import { useAuth } from "../hooks/useAuth";
@@ -107,6 +108,8 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+seedBootQueries(queryClient);
 
 // A write may change anything a cached read holds. Mark it all out of date, so the next
 // page asks again, without refetching what is on screen: mutations do that themselves.

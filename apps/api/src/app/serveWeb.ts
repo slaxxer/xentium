@@ -7,6 +7,7 @@ import { prisma } from "../infrastructure/db.js";
 import { appearanceService, parseColourwayId } from "../modules/appearance/appearance.service.js";
 import { layoutService } from "../modules/layouts/layout.service.js";
 import { headFor, renderHead } from "../modules/seo/seo.service.js";
+import { injectBootData } from "./bootData.js";
 
 /** Escapes a string for safe interpolation into a double-quoted HTML attribute. */
 function escapeAttr(value: string): string {
@@ -196,12 +197,14 @@ export function mountWebApp(app: Express): void {
   app.get(SPA_PATH, (req: Request, res: Response) => {
     void (async () => {
       try {
-        let html = injectHead(template, renderHead(await headFor(req.path)));
+        const head = await headFor(req.path);
+        let html = injectHead(template, renderHead(head));
         // Best-effort: a stylesheet that cannot be built (a fresh, uninstalled
         // instance) must not cost the page, only the early paint.
         html = await injectThemeCss(html, req).catch(() => html);
         html = await injectLayouts(html, req).catch(() => html);
         html = await injectPluginPreloads(html).catch(() => html);
+        html = await injectBootData(html, req.path, head).catch(() => html);
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache"); // per-request canonical; keep fresh
         res.send(html);
