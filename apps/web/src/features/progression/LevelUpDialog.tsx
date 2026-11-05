@@ -41,7 +41,7 @@ export function LevelUpDialog() {
     queryKey: ["level-up", user?.id],
     queryFn: () => api.get("/users/me/level-up"),
     enabled,
-    refetchInterval: 60_000,
+    // No poll: a promotion sends a notification, and the unread count below sees it.
     refetchOnWindowFocus: true,
   });
 

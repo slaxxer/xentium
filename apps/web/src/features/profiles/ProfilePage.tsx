@@ -1,3 +1,4 @@
+import { useRank } from "../progression/rank";
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -729,12 +730,7 @@ export function ProfilePage() {
    * The rank rail's data. One request, and only once a profile has resolved — it is
    * addressed by id, and the page is reached by username.
    */
-  const { data: progression = null } = useQuery<ProfileProgression>({
-    queryKey: ["profile-progression", profile?.id],
-    queryFn:  () => api.get(`/users/${profile!.id}/progression`),
-    enabled:  !!profile?.id,
-    staleTime: 60_000,
-  });
+  const progression = (useRank(profile?.id).data ?? null) as ProfileProgression | null;
 
   /**
    * A few followers for the rail, NOT the followers tab's list.

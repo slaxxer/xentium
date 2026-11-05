@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useAdminGroups } from "../hooks/useAdminGroups";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { FontAwesomeIcon } from "../../../components/Icon";
@@ -367,11 +368,7 @@ export function SettingsPage() {
   // The groups a new member may join: every group except those that open the ACP
   // (the server refuses those too, XEC-GROUP-4010). Read from the ACP's own list,
   // which carries each group's permissions.
-  const { data: adminGroups = [] } = useQuery<{ name: string; key: string; permissions: { permission: { key: string } }[] }[]>({
-    queryKey: ["acp-groups-list-full"],
-    queryFn: () => api.get("/admin/groups"),
-    staleTime: 60_000,
-  });
+  const { data: adminGroups = [] } = useAdminGroups<{ name: string; key: string; permissions: { permission: { key: string } }[] }>();
   const signupGroups = useMemo(
     () => adminGroups.filter((g) => !g.permissions.some((p) => p.permission.key === "admin.access")),
     [adminGroups],

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useAdminGroups } from "../hooks/useAdminGroups";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -101,10 +102,7 @@ export function UserListPage() {
     },
     placeholderData: (prev) => prev,
   });
-  const { data: groups = [] } = useQuery<Group[]>({
-    queryKey: ["acp-groups-list"],
-    queryFn:  () => api.get<Group[]>("/admin/groups"),
-  });
+  const { data: groups = [] } = useAdminGroups<Group>();
 
   // A filter change starts a new list: page 1, nothing selected.
   const refilter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); setChecked(new Map()); };

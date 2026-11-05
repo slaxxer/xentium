@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useOnline } from "../../hooks/useOnline";
 import { toast } from "../../lib/toast";
 import { useTranslation } from "react-i18next";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -134,12 +135,7 @@ export function ArticleReaderContent() {
   }, [focusShown, focusCommentId]);
 
   // Live presence — usernames currently online, used for the author card dot.
-  const onlineQuery = useQuery<{ users?: { username: string }[] }>({
-    queryKey: ["online-presence"],
-    queryFn: () => api.get("/online"),
-    refetchInterval: 60_000,
-    staleTime: 30_000,
-  });
+  const onlineQuery = useOnline();
   const onlineUsernames = new Set((onlineQuery.data?.users ?? []).map((u) => u.username));
 
   const [liked, setLiked] = useState(false);

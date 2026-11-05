@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
+import { useOnline } from "../hooks/useOnline";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Trans, useTranslation } from "react-i18next";
@@ -18,8 +19,7 @@ import { useDateTime } from "../lib/datetime";
 import { openConsentSettings, useHasConsentProvider } from "../lib/consent";
 
 interface LegendGroup { name: string; key: string; badgeColor: string | null }
-interface OnlineUser { username: string; groupKey: string; badgeColor: string | null }
-interface OnlineData { total: number; users?: OnlineUser[]; guests?: number; record?: { count: number; at: string } | null }
+export type { OnlineData } from "../hooks/useOnline";
 interface Stats { members: number; articles: number; today: number; newestMember: string | null }
 interface FooterNavItem { id: string; label: string; url: string; openInNewTab: boolean; visibility: string; placement?: string }
 interface FooterStat { id: string; label: string; value: number }
@@ -49,16 +49,7 @@ function formatUptime(total: number): string {
 export function FooterWhosOnline({ maxNames = MAX_NAMES }: { maxNames?: number }) {
   const { t } = useTranslation("common");
   const dt = useDateTime();
-  // ⚠ Only once sign-in has resolved: this poll is also how a GUEST is counted, and a
-  // member whose token had not arrived yet would be counted as one.
-  const { isLoading: authLoading } = useAuth();
-  const { data: online } = useQuery<OnlineData>({
-    queryKey: ["online-count"],
-    queryFn: () => api.get("/online"),
-    refetchInterval: 60_000,
-    placeholderData: { total: 0, users: [] },
-    enabled: !authLoading,
-  });
+  const { data: online } = useOnline();
   const record = online?.record ?? null;
 
   const users = online?.users ?? [];
@@ -307,8 +298,9 @@ function useFooterMeta() {
       const data = await api.get<Omit<FooterMeta, "latencyMs" | "fetchedAt">>("/site/footer");
       return { ...data, latencyMs: Math.round(performance.now() - t0), fetchedAt: Date.now() };
     },
-    refetchInterval: 60_000,
-    staleTime: 30_000,
+    // Uptime counts up on the client and the rest barely moves.
+    refetchInterval: 300_000,
+    staleTime: 60_000,
   });
 }
 

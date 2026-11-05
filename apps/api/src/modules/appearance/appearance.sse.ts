@@ -16,8 +16,10 @@ import type { Response } from "express";
 import { Redis } from "ioredis";
 import { env } from "../../config/env.js";
 import { rkey, redis } from "../../infrastructure/redis.js";
+import { bustSettingsCache } from "../../shared/utils/settings.js";
 
 const CHANNEL = rkey("appearance", "version");
+const MAINTENANCE_CHANNEL = rkey("site", "maintenance");
 
 // This process's share of connected clients.
 const clients = new Set<Response>();
@@ -40,11 +42,20 @@ export function initAppearanceSse(): void {
   subscriber = new Redis(env.REDIS_URL);
   subscriber.on("error", (err) => console.error(`[redis:appearance-sse] ${err.message}`));
   subscriber.on("message", (channel, message) => {
+    if (channel === MAINTENANCE_CHANNEL) {
+      // The message is the setting that changed: this process may hold the old value,
+      // and clients ask again the moment they hear about it.
+      bustSettingsCache(message);
+      for (const res of clients) {
+        try { res.write(`event: maintenance\ndata: 1\n\n`); } catch { /* close handler cleans up */ }
+      }
+      return;
+    }
     if (channel !== CHANNEL) return;
     const v = Number(message);
     if (Number.isFinite(v)) broadcast(v);
   });
-  subscriber.subscribe(CHANNEL).catch((err) =>
+  subscriber.subscribe(CHANNEL, MAINTENANCE_CHANNEL).catch((err) =>
     console.error(`[appearance-sse] subscribe failed: ${err.message}`),
   );
 }
@@ -52,6 +63,12 @@ export function initAppearanceSse(): void {
 /** Publish a new style version to all processes. Called right after the DB bump. */
 export async function publishStyleVersion(version: number): Promise<void> {
   try { await redis.publish(CHANNEL, String(version)); }
+  catch (err) { console.error(`[appearance-sse] publish failed: ${(err as Error).message}`); }
+}
+
+/** Tell every open page a maintenance setting changed, so it need not poll for it. */
+export async function publishMaintenanceChange(key: string): Promise<void> {
+  try { await redis.publish(MAINTENANCE_CHANNEL, key); }
   catch (err) { console.error(`[appearance-sse] publish failed: ${(err as Error).message}`); }
 }
 

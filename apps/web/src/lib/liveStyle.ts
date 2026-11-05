@@ -208,8 +208,25 @@ export function startStyleSync(): void {
   });
 }
 
+const siteEventListeners = new Map<string, Set<() => void>>();
+
+/** Something other than the style changed, pushed on the same stream. Returns an unsubscribe. */
+export function onSiteEvent(name: string, fn: () => void): () => void {
+  const set = siteEventListeners.get(name) ?? new Set<() => void>();
+  siteEventListeners.set(name, set);
+  set.add(fn);
+  return () => set.delete(fn);
+}
+
+function notifySiteEvent(name: string): void {
+  for (const fn of siteEventListeners.get(name) ?? []) {
+    try { fn(); } catch (err) { console.error(err); }
+  }
+}
+
 function openStream(): void {
   source = new EventSource("/api/appearance/stream");
+  source.addEventListener("maintenance", () => notifySiteEvent("maintenance"));
   source.addEventListener("version", (e) => {
     const version = Number((e as MessageEvent).data);
     if (!Number.isFinite(version)) return;

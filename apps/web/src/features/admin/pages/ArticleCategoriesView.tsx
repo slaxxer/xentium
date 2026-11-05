@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
+import { useAdminGroups } from "../hooks/useAdminGroups";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   faPlus, faPen, faTrashCan, faChevronDown, faChevronRight, faGripVertical, faFolder, faList,
 } from "@fortawesome/free-solid-svg-icons";
@@ -235,7 +236,7 @@ function CategoryDialog({ category, parent, count, onClose, onSaved }: {
     visibilityMinLevel: category?.visibilityMinLevel ?? null,
     hideIfNoAccess: category?.hideIfNoAccess ?? true,
   });
-  const groups = useQuery<GroupItem[]>({ queryKey: ["acp-groups-list"], queryFn: () => api.get("/admin/groups") });
+  const groups = useAdminGroups<GroupItem>();
 
   const save = useMutation({
     mutationFn: () => {

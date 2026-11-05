@@ -48,7 +48,9 @@ export function useMaintenance(enabled: boolean) {
     enabled,
     refetchInterval: (query) => {
       const s = query.state.data;
-      if (!s?.enabled) return 30_000;
+      // A change arrives on the live stream (lib/liveStyle); this is only the net
+      // under a stream that could not stay connected.
+      if (!s?.enabled) return 300_000;
       return s.autoRefresh ? 10_000 : false;
     },
     retry: false,

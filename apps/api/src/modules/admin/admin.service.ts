@@ -5,6 +5,7 @@ import { prisma } from "../../infrastructure/db.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { XentiumError } from "../../shared/errors/XentiumError.js";
 import { XEC } from "../../shared/errors/xec.js";
+import { publishMaintenanceChange } from "../appearance/appearance.sse.js";
 import { bustSettingsCache } from "../../shared/utils/settings.js";
 import { paginate } from "../../shared/utils/paginate.js";
 import { badgeColorSelect, extractBadgeColor, toUserRef } from "../../shared/utils/userRef.js";
@@ -823,6 +824,7 @@ export const adminService = {
     if (key.startsWith("appearance.")) {
       await appearanceService.bumpStyleVersion();
     }
+    if (key.startsWith("maintenance.")) await publishMaintenanceChange(key);
     emit("setting.changed", { key });
     return row;
   },

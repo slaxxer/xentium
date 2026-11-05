@@ -10,8 +10,9 @@
  * and a half-typed account must never exist.
  */
 import { useState } from "react";
+import { useAdminGroups } from "../../hooks/useAdminGroups";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../../../lib/api";
 import { apiErrorMessage } from "../../../../lib/swal";
 import { toast } from "../../../../lib/toast";
@@ -41,10 +42,7 @@ export function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; 
   const [verified, setVerified] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const { data: groups = [] } = useQuery<GroupOption[]>({
-    queryKey: ["acp-groups-list"],
-    queryFn: () => api.get("/admin/groups"),
-  });
+  const { data: groups = [] } = useAdminGroups<GroupOption>();
 
   const problems = {
     username: username && !USERNAME.test(username) ? t("users.create.usernameRule") : null,
