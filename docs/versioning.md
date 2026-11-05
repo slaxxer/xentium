@@ -58,7 +58,8 @@ and the changelog says what to use instead. It keeps working until the next majo
 
 Release candidates (`1.0.0-rc.1`, `-rc.2`, …) come before a release. They are complete
 and get fixes only: no new features between the first candidate and the release. On npm
-they are published under the `rc` tag; `latest` always points to the newest release.
+they are published under the `rc` tag. Until 1.0.0 is out, `latest` points to the newest
+candidate too, so a fresh install never gets an older, deprecated version.
 
 ## Security fixes
 
