@@ -237,7 +237,12 @@ export function MaintenancePage({ status, blocked, onSignedIn }: Props) {
  *  the maintenance screen reads as a status page first and a login second. */
 function StaffSignInDialog({ onClose, onSignedIn }: { onClose: () => void; onSignedIn: () => void }) {
   const { t } = useTranslation("common");
-  const [email, setEmail] = useState("");
+  const { data: siteConfig } = useSiteConfig();
+  // The way in the admin chose (ACP → Settings → Login), as the main sign-in form asks it.
+  const loginMethod = siteConfig?.auth?.loginMethod ?? "email";
+  const idLabel = t(loginMethod === "username" ? "maintenance.username"
+    : loginMethod === "either" ? "maintenance.identifier" : "maintenance.email");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [pin, setPin] = useState("");
   const [requiresPin, setRequiresPin] = useState(false);
@@ -265,7 +270,7 @@ function StaffSignInDialog({ onClose, onSignedIn }: { onClose: () => void; onSig
         onSignedIn();
         return;
       }
-      const body: Record<string, unknown> = { email, password };
+      const body: Record<string, unknown> = { identifier, password };
       if (requiresPin) body.loginPin = pin;
       const res = await api.post<LoginRes>("/auth/login", body);
       if (res.requiresTotp && res.ticket) {
@@ -311,11 +316,11 @@ function StaffSignInDialog({ onClose, onSignedIn }: { onClose: () => void; onSig
 
           <form onSubmit={submit}>
             <div className="mt-field">
-              <label htmlFor="mtEmail">{t("maintenance.email")}</label>
+              <label htmlFor="mtIdentifier">{idLabel}</label>
               <div className="mt-inputwrap">
                 <FontAwesomeIcon className="ic" icon={faUser} />
-                <input id="mtEmail" type="email" autoComplete="username" required autoFocus
-                  value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("maintenance.emailPlaceholder")} />
+                <input id="mtIdentifier" type={loginMethod === "email" ? "email" : "text"} autoComplete="username" required autoFocus
+                  value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder={idLabel} />
               </div>
             </div>
             <div className="mt-field">
