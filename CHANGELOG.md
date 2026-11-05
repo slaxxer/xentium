@@ -1,7 +1,8 @@
 ## 1.0.0-rc.5
 
 The fifth release candidate for 1.0.0: a much faster first load, clearer rules for lifting
-bans, and members can now see their own bans.
+bans, and members can now see their own bans. This is the last candidate with new features:
+from here to 1.0.0 we only ship fixes.
 
 ### Changed
 
