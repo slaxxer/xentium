@@ -37,7 +37,7 @@ function broadcast(version: number): void {
  * Subscribe to the cross-process appearance channel once per process. Safe to call
  * multiple times — only the first call wires the subscriber. Call at server boot.
  */
-export function initAppearanceSse(): void {
+export function initAppearanceSse(invalidateLayouts?: () => void): void {
   if (subscriber) return;
   subscriber = new Redis(env.REDIS_URL);
   subscriber.on("error", (err) => console.error(`[redis:appearance-sse] ${err.message}`));
@@ -53,7 +53,10 @@ export function initAppearanceSse(): void {
     }
     if (channel !== CHANNEL) return;
     const v = Number(message);
-    if (Number.isFinite(v)) broadcast(v);
+    if (Number.isFinite(v)) {
+      invalidateLayouts?.();
+      broadcast(v);
+    }
   });
   subscriber.subscribe(CHANNEL, MAINTENANCE_CHANNEL).catch((err) =>
     console.error(`[appearance-sse] subscribe failed: ${err.message}`),

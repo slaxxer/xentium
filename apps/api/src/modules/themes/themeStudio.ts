@@ -5,19 +5,23 @@
  * They were two staging areas with two Publish buttons, and an admin who redesigned a
  * page and recoloured it to match could put one half live without the other. The
  * Studio publishes both, always: a new arrangement and the colours it was designed
- * with go out at once. The scheduled publish job does the same.
+ * with go out at once.
  *
  * The style draft has three parts: tokens, the font (counted with the tokens, it is
  * the same "Colours & type" mode) and custom CSS (its own count). Branding is not
  * drafted.
  */
 import { DEFAULT_VARIANT, type LayoutSelector, type ScopedTokenSet, type TemplateKey, type UserRef } from "@xentium/contracts";
+import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../infrastructure/db.js";
 import { XentiumError } from "../../shared/errors/XentiumError.js";
 import { XEC } from "../../shared/errors/xec.js";
+import { bustSettingsCache } from "../../shared/utils/settings.js";
 import { USER_REF_SELECT, toUserRef } from "../../shared/utils/userRef.js";
-import { appearanceService } from "../appearance/appearance.service.js";
-import { layoutService, type PublishedRowSnapshot } from "../layouts/layout.service.js";
+import { appearanceService, promoteStyleDraft, styleDraftState, writeStyleVersion } from "../appearance/appearance.service.js";
+import { publishStyleVersion } from "../appearance/appearance.sse.js";
+import { bustThemeLayouts, layoutService, promoteLayoutDrafts, type PublishedRowSnapshot } from "../layouts/layout.service.js";
+import { runPublishTransaction } from "./publishTransaction.js";
 import type { ThemeKey } from "./themeKey.js";
 
 export interface StudioStatus {
@@ -44,25 +48,24 @@ export function countTokenChanges(draft: ScopedTokenSet, live: ScopedTokenSet): 
 export async function studioStatus(key: ThemeKey): Promise<StudioStatus> {
   const [layouts, styles] = await Promise.all([
     layoutService.getDraftStatus(key),
-    appearanceService.getDraftStatus(key),
+    styleDraftState(key),
   ]);
-  const tokenChanges = styles.tokens
-    ? Math.max(1, countTokenChanges(
-        await appearanceService.getDraftTokens(key),
-        await appearanceService.getTokenOverrides(key),
-      ))
-    : 0;
+  const tokenChanges = publishedTokenChanges(styles);
   return {
     layouts: layouts.pending,
-    styleChanges: tokenChanges + (styles.font ? 1 : 0),
-    cssPending: styles.css,
+    styleChanges: tokenChanges + (styles.changes.font ? 1 : 0),
+    cssPending: styles.changes.css,
     pending: layouts.pending.length > 0 || styles.pending,
   };
 }
 
-/** Who a publish is attributed to when nobody pressed the button (the schedule). */
-async function anyAdminId(): Promise<string | undefined> {
-  const admin = await prisma.user.findFirst({
+function publishedTokenChanges(styles: Awaited<ReturnType<typeof styleDraftState>>): number {
+  return styles.changes.tokens ? Math.max(1, countTokenChanges(styles.draft.tokens, styles.liveTokens)) : 0;
+}
+
+/** Attribute a publish without an acting user to an administrator when available. */
+async function anyAdminId(tx: Prisma.TransactionClient): Promise<string | undefined> {
+  const admin = await tx.user.findFirst({
     where: { groups: { some: { group: { key: "admin" } } } },
     select: { id: true },
   });
@@ -70,7 +73,7 @@ async function anyAdminId(): Promise<string | undefined> {
 }
 
 // ── History ─────────────────────────────────────────────────────────────────
-// One timeline per theme. Every Studio publish (the button or the schedule) records a
+// One timeline per theme. Every Studio publish records a
 // REVISION: the theme's whole published state right after it, plus what changed. Older
 // colour-only entries (`xcf_style_history` — a colourway applied from the Themes page,
 // anything from before revisions existed) are listed in the same timeline.
@@ -99,54 +102,50 @@ const notFound = () => new XentiumError({
 
 const SAVED_BY = { select: USER_REF_SELECT } as const;
 
-/** Record one publish. `changes` is read BEFORE publishing — afterwards nothing differs. */
-async function recordRevision(key: ThemeKey, userId: string | undefined, label: string | undefined, changes: RevisionChanges): Promise<void> {
-  const [tokens, customCss, font, layouts] = await Promise.all([
-    appearanceService.getTokenOverrides(key),
-    appearanceService.getCustomCss(key),
-    appearanceService.getFont(key),
-    layoutService.snapshotPublished(key),
-  ]);
-  await prisma.themeRevision.create({
+async function recordRevision(
+  tx: Prisma.TransactionClient, key: ThemeKey, userId: string | undefined, label: string | undefined,
+  changes: RevisionChanges, styles: Awaited<ReturnType<typeof styleDraftState>>["draft"],
+): Promise<void> {
+  const layouts = await layoutService.snapshotPublished(key, tx);
+  await tx.themeRevision.create({
     data: {
       themeKey: key,
       label: label ?? "",
       changes: changes as unknown as object,
-      tokens: tokens as unknown as object,
-      customCss,
-      font: font as unknown as object,
+      ...styles,
       layouts: layouts as unknown as object,
       savedById: userId ?? null,
     },
   });
-  const old = await prisma.themeRevision.findMany({
+  const old = await tx.themeRevision.findMany({
     where: { themeKey: key }, orderBy: { createdAt: "desc" }, skip: REVISIONS_KEPT, select: { id: true },
   });
-  if (old.length) await prisma.themeRevision.deleteMany({ where: { id: { in: old.map((r) => r.id) } } });
+  if (old.length) await tx.themeRevision.deleteMany({ where: { id: { in: old.map((r) => r.id) } } });
 }
 
-/**
- * Publish one theme's layouts and styles together, and record it in History.
- *
- * Layouts first, styles second: each half is its own transaction, so a failure in the
- * second leaves the first live and the error reported — the next Publish finishes it.
- */
+/** Publish one database snapshot, then let connected editors and visitors refresh. */
 export async function publishTheme(
   userId: string | undefined, key: ThemeKey, label?: string,
 ): Promise<{ layouts: LayoutSelector[]; styles: boolean }> {
-  const [status, styles] = await Promise.all([studioStatus(key), appearanceService.getDraftStatus(key)]);
-  const author = userId ?? (await anyAdminId());
-  const layouts = author ? (await layoutService.publish(author, key)).published : [];
-  const published = await appearanceService.publishDraft(userId, label, key, { history: false });
-  if (layouts.length || published) {
-    await recordRevision(key, author, label, {
-      layouts,
-      tokens: styles.tokens ? status.styleChanges - (styles.font ? 1 : 0) : 0,
-      css: styles.css,
-      font: styles.font,
-    });
+  const result = await runPublishTransaction(async (tx) => {
+    const author = userId ?? await anyAdminId(tx);
+    const styles = await styleDraftState(key, tx);
+    const layouts = await promoteLayoutDrafts(tx, key, author ?? null);
+    await promoteStyleDraft(tx, key, styles);
+    if (!layouts.length && !styles.pending) return { layouts, styles: false, version: null };
+
+    await recordRevision(tx, key, author, label, {
+      layouts, css: styles.changes.css, font: styles.changes.font,
+      tokens: publishedTokenChanges(styles),
+    }, styles.draft);
+    return { layouts, styles: styles.pending, version: await writeStyleVersion(tx) };
+  });
+  bustSettingsCache();
+  if (result.version !== null) {
+    bustThemeLayouts(key);
+    await publishStyleVersion(result.version);
   }
-  return { layouts, styles: published };
+  return { layouts: result.layouts, styles: result.styles };
 }
 
 /** The timeline, newest first. */

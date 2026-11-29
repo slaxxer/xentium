@@ -16,6 +16,7 @@ import { ensureDefaultEmojis } from "./modules/emojis/defaultEmojis.js";
 import { seedDefaultNavItems } from './bootstrap/seedDefaultNavItems.js';
 import { bootstrapOfficialPlugins } from './bootstrap/bootstrapOfficialPlugins.js';
 import { initializeEnabledPlugins } from './core/plugin-engine/plugin-engine.js';
+import { bustThemeLayouts } from "./modules/layouts/layout.service.js";
 import { initAppearanceSse, closeAppearanceSse } from './modules/appearance/appearance.sse.js';
 import { env } from './config/env.js';
 
@@ -117,7 +118,7 @@ export async function boot() {
 
   // Live style sync: subscribe to the cross-process appearance channel so theme
   // changes made on any instance push to this instance's SSE clients.
-  initAppearanceSse();
+  initAppearanceSse(bustThemeLayouts);
 
   const server = app.listen(env.PORT, () => {
     console.log(`API running on :${env.PORT} (${env.NODE_ENV})`);

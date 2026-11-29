@@ -1,10 +1,12 @@
+import type { Prisma } from "../../generated/prisma/client.js";
+import { runPublishTransaction } from "../themes/publishTransaction.js";
 import { prisma } from "../../infrastructure/db.js";
 import postcss from "postcss";
 import { HEARTH_DEFAULT_TOKENS, XEC, SCOPE_SELECTOR, isPageScope, scopeSelector as tokenScopeSelector, fontRootDecls, fontBodyRule, colourwaySchema, type Colourway, type TokenMap, type TokenSet, type ThemeScope, type ScopedTokens, type ScopedTokenSet } from "@xentium/contracts";
 import { XentiumError } from "../../shared/errors/XentiumError.js";
 // Appearance reads bypass the settings TTL cache on purpose: a client refetching
 // /css right after a cross-process style publish must never get stale tokens.
-import { bustSettingsCache, getFreshSetting as readSetting } from "../../shared/utils/settings.js";
+import { bustSettingsCache, getFreshSetting } from "../../shared/utils/settings.js";
 import { publishStyleVersion } from "./appearance.sse.js";
 import {
   ACTIVE_THEME_SETTING, CORE_PARAM, CORE_THEME, activeThemeKey, bustThemeBaseline, themeBaseline, themed,
@@ -259,6 +261,82 @@ export function parseColourwayId(raw: unknown): string | null {
   return id.success ? id.data : null;
 }
 
+async function pruneStyleHistory(key: ThemeKey, db: Prisma.TransactionClient) {
+  // Twenty per theme — one busy theme must not push another's history out.
+  const oldest = await db.styleHistory.findMany({
+    where:   { themeKey: key },
+    orderBy: { createdAt: "desc" },
+    skip:    20,
+    select:  { id: true },
+  });
+  if (oldest.length > 0) {
+    await db.styleHistory.deleteMany({ where: { id: { in: oldest.map((r) => r.id) } } });
+  }
+}
+
+async function readSetting<T>(key: string, fallback: T, tx?: Prisma.TransactionClient): Promise<T> {
+  if (!tx) return getFreshSetting(key, fallback);
+  const row = await tx.setting.findUnique({ where: { key }, select: { value: true } });
+  return row ? row.value as T : fallback;
+}
+
+function writeSetting(db: Prisma.TransactionClient, key: string, value: Prisma.InputJsonValue) {
+  return db.setting.upsert({ where: { key }, update: { value }, create: { key, value } });
+}
+
+function resolveDraftFont(staged: Partial<FontSettings> | null, live: FontSettings): FontSettings {
+  if (!staged || typeof staged !== "object") return live;
+  const pick = (f: keyof FontSettings) => (typeof staged[f] === "string" ? staged[f]! : live[f]);
+  return { family: pick("family"), weight: pick("weight"), size: pick("size") };
+}
+
+export async function styleDraftState(key: ThemeKey, tx?: Prisma.TransactionClient) {
+  const [tokens, customCss, font, stagedTokens, stagedCss, stagedFont] = await Promise.all([
+    appearanceService.getTokenOverrides(key, tx), appearanceService.getCustomCss(key, tx),
+    appearanceService.getFont(key, tx), appearanceService.readOwn(DRAFT_KEY, LEGACY_DRAFT_KEY, key, tx),
+    readSetting<string | null>(themed(CSS_DRAFT_KEY, key), null, tx),
+    readSetting<Partial<FontSettings> | null>(themed(FONT_DRAFT_KEY, key), null, tx),
+  ]);
+  const draft = {
+    tokens: stagedTokens === null ? tokens : normalizeScoped(stagedTokens),
+    customCss: stagedCss ?? customCss, font: resolveDraftFont(stagedFont, font),
+  };
+  const changes = {
+    tokens: JSON.stringify(draft.tokens) !== JSON.stringify(tokens),
+    css: draft.customCss !== customCss, font: JSON.stringify(draft.font) !== JSON.stringify(font),
+  };
+  return { liveTokens: tokens, draft, changes, pending: changes.tokens || changes.css || changes.font };
+}
+
+/** All database writes for a publish, including legacy Core keys, use the caller's snapshot. */
+export async function promoteStyleDraft(tx: Prisma.TransactionClient, key: ThemeKey, state: Awaited<ReturnType<typeof styleDraftState>>) {
+  const { changes, draft } = state;
+  const drop = [themed(CSS_DRAFT_KEY, key), themed(FONT_DRAFT_KEY, key)];
+  if (changes.css) {
+    assertParsableCss(draft.customCss);
+    const compiled = compileCustomCss(draft.customCss, (await themeBaseline(key, tx)).customCss);
+    await writeSetting(tx, themed(ADMIN_CSS_KEY, key), draft.customCss);
+    await writeSetting(tx, themed(CUSTOM_CSS_COMPILED_KEY, key), compiled);
+  }
+  if (changes.font) {
+    for (const field of Object.keys(FONT_KEYS) as (keyof FontSettings)[]) {
+      await writeSetting(tx, themed(FONT_KEYS[field], key), draft.font[field]);
+    }
+  }
+  if (changes.tokens) {
+    await writeSetting(tx, themed(TOKENS_KEY, key), draft.tokens);
+    if (!key) drop.push(LEGACY_TOKENS_KEY, "appearance.tokens.dark", LEGACY_DRAFT_KEY);
+  }
+  if (state.pending) drop.push(themed(DRAFT_KEY, key), themed(DRAFT_BY_KEY, key));
+  await tx.setting.deleteMany({ where: { key: { in: drop } } });
+}
+
+export async function writeStyleVersion(tx: Prisma.TransactionClient) {
+  const version = Math.max(Date.now(), (await readSetting("appearance.style_version", 0, tx)) + 1);
+  await writeSetting(tx, "appearance.style_version", version);
+  return version;
+}
+
 export const appearanceService = {
   // Monotonic-ish marker bumped on every change that affects the served CSS.
   // Clients poll getStyleVersion() and refetch the CSS only when it changes.
@@ -357,11 +435,11 @@ export const appearanceService = {
   // override anything. Served as text/css (never injected as HTML).
 
   /** The admin's own stylesheet for one theme. */
-  async getCustomCss(key: ThemeKey): Promise<string> {
-    const own = await readSetting<string | null>(themed(ADMIN_CSS_KEY, key), null);
+  async getCustomCss(key: ThemeKey, tx?: Prisma.TransactionClient): Promise<string> {
+    const own = await readSetting<string | null>(themed(ADMIN_CSS_KEY, key), null, tx);
     // null = never written; "" = explicitly cleared, which must stick.
     if (own !== null || key) return own ?? "";
-    return readSetting<string>(LEGACY_CSS_KEY, "");
+    return readSetting<string>(LEGACY_CSS_KEY, "", tx);
   },
 
   async saveCustomCss(css: string, key: ThemeKey): Promise<void> {
@@ -425,11 +503,11 @@ export const appearanceService = {
 
   // ── Fonts ─────────────────────────────────────────────────────────────────
 
-  async getFont(key: ThemeKey): Promise<{ family: string; weight: string; size: string }> {
+  async getFont(key: ThemeKey, tx?: Prisma.TransactionClient): Promise<{ family: string; weight: string; size: string }> {
     const [family, weight, size] = await Promise.all([
-      readSetting<string>(themed(FONT_KEYS.family, key), ""),
-      readSetting<string>(themed(FONT_KEYS.weight, key), ""),
-      readSetting<string>(themed(FONT_KEYS.size, key), ""),
+      readSetting<string>(themed(FONT_KEYS.family, key), "", tx),
+      readSetting<string>(themed(FONT_KEYS.weight, key), "", tx),
+      readSetting<string>(themed(FONT_KEYS.size, key), "", tx),
     ]);
     return { family: String(family ?? ""), weight: String(weight ?? ""), size: String(size ?? "") };
   },
@@ -438,9 +516,7 @@ export const appearanceService = {
   async getDraftFont(key: ThemeKey): Promise<FontSettings> {
     const staged = await readSetting<Partial<FontSettings> | null>(themed(FONT_DRAFT_KEY, key), null);
     const live = await this.getFont(key);
-    if (!staged || typeof staged !== "object") return live;
-    const pick = (f: keyof FontSettings) => (typeof staged[f] === "string" ? staged[f]! : live[f]);
-    return { family: pick("family"), weight: pick("weight"), size: pick("size") };
+    return resolveDraftFont(staged, live);
   },
 
   /** Stage a font change; fields left out keep their staged (or live) value. */
@@ -476,10 +552,10 @@ export const appearanceService = {
   },
 
   /** A value that may have a Core-only pre-collapse fallback. `null` = nothing stored. */
-  async readOwn<T = unknown>(base: string, legacy: string, key: ThemeKey): Promise<T | null> {
-    const own = await readSetting<T | null>(themed(base, key), null);
+  async readOwn<T = unknown>(base: string, legacy: string, key: ThemeKey, tx?: Prisma.TransactionClient): Promise<T | null> {
+    const own = await readSetting<T | null>(themed(base, key), null, tx);
     if (own !== null || key) return own;
-    return readSetting<T | null>(legacy, null);
+    return readSetting<T | null>(legacy, null, tx);
   },
 
   async getDraftTokens(key: ThemeKey): Promise<ScopedTokenSet> {
@@ -540,74 +616,33 @@ export const appearanceService = {
    * the three parts the Studio stages: tokens, custom CSS, font.
    */
   async getDraftStatus(key: ThemeKey): Promise<{ pending: boolean; tokens: boolean; css: boolean; font: boolean }> {
-    const [staged, stagedCss, stagedFont] = await Promise.all([
-      this.readOwn(DRAFT_KEY, LEGACY_DRAFT_KEY, key),
-      readSetting<string | null>(themed(CSS_DRAFT_KEY, key), null),
-      readSetting<unknown>(themed(FONT_DRAFT_KEY, key), null),
-    ]);
-    const tokens = staged !== null
-      && JSON.stringify(normalizeScoped(staged)) !== JSON.stringify(await this.getTokenOverrides(key));
-    const css = stagedCss !== null && stagedCss !== (await this.getCustomCss(key));
-    const font = stagedFont !== null
-      && JSON.stringify(await this.getDraftFont(key)) !== JSON.stringify(await this.getFont(key));
-    return { pending: tokens || css || font, tokens, css, font };
+    const { pending, changes } = await styleDraftState(key);
+    return { pending, ...changes };
   },
 
-  /** Drop the staged CSS and font of one theme (after a publish, or a reset). */
-  async clearStagedCssAndFont(key: ThemeKey): Promise<void> {
-    const keys = [themed(CSS_DRAFT_KEY, key), themed(FONT_DRAFT_KEY, key)];
-    await prisma.setting.deleteMany({ where: { key: { in: keys } } });
-    for (const k of keys) bustSettingsCache(k);
-  },
-
-  // Promote one theme's draft to live: writes the live tokens (+ history + version
-  // bump → SSE push), then clears the draft so it mirrors live again. Returns false
-  // when there was nothing pending. savedById defaults to the admin who last edited
-  // the draft, for callers that have no acting user.
+  /** Appearance-only publish, retaining its colour history for older clients. */
   async publishDraft(
     savedById: string | undefined, label: string | undefined, key: ThemeKey,
-    /** `false` from the Theme Studio, which records the whole publish as one revision. */
-    opts: { history?: boolean } = {},
+    { history = true }: { history?: boolean } = {},
   ): Promise<boolean> {
-    const status = await this.getDraftStatus(key);
-    if (!status.pending) {
-      // A draft identical to live is still a draft: drop it so it stops shadowing.
-      await this.clearStagedCssAndFont(key);
-      return false;
-    }
-
-    // The stylesheet and the font first: they have no history of their own, and a
-    // token publish below bumps the version for all three.
-    if (status.css) await this.saveCustomCss(await this.getDraftCustomCss(key), key);
-    if (status.font) await this.saveFont(await this.getDraftFont(key), key);
-    await this.clearStagedCssAndFont(key);
-    if (!status.tokens) {
-      await prisma.setting.deleteMany({ where: { key: { in: [themed(DRAFT_KEY, key), themed(DRAFT_BY_KEY, key)] } } });
-      return true;
-    }
-
-    let author = savedById ?? (await readSetting<string | null>(themed(DRAFT_BY_KEY, key), null)) ?? undefined;
-    if (author) {
-      const exists = await prisma.user.findUnique({ where: { id: author }, select: { id: true } });
-      if (!exists) author = undefined;
-    }
-    if (!author) {
-      // Fall back to any administrator so the history entry has a valid author.
-      const admin = await prisma.user.findFirst({
-        where: { groups: { some: { group: { key: "admin" } } } },
-        select: { id: true },
-      });
-      author = admin?.id;
-    }
-    if (!author) return false; // no valid author to attribute — refuse rather than FK-crash
-
-    const draft = await this.getDraftTokens(key);
-    await this.saveTokens(draft, author, label ?? "Published appearance changes", key, opts);
-    const drop = [themed(DRAFT_KEY, key), themed(DRAFT_BY_KEY, key)];
-    // The pre-collapse draft goes with Core's, or it would be read as a draft forever.
-    if (!key) drop.push(LEGACY_DRAFT_KEY);
-    await prisma.setting.deleteMany({ where: { key: { in: drop } } });
-    return true;
+    const version = await runPublishTransaction(async (tx) => {
+      const state = await styleDraftState(key, tx);
+      if (state.changes.tokens && history) {
+        const editor = savedById ?? await readSetting<string | null>(themed(DRAFT_BY_KEY, key), null, tx);
+        const author = (editor && await tx.user.findUnique({ where: { id: editor }, select: { id: true } }))
+          || await tx.user.findFirst({ where: { groups: { some: { group: { key: "admin" } } } }, select: { id: true } });
+        if (!author) return null;
+        await tx.styleHistory.create({ data: {
+          themeKey: key, label: label ?? "Published appearance changes", tokens: state.draft.tokens, savedById: author.id,
+        } });
+        await pruneStyleHistory(key, tx);
+      }
+      await promoteStyleDraft(tx, key, state);
+      return state.pending ? writeStyleVersion(tx) : null;
+    });
+    bustSettingsCache();
+    if (version !== null) await publishStyleVersion(version);
+    return version !== null;
   },
 
   /**
@@ -676,8 +711,8 @@ export const appearanceService = {
   },
 
   /** The admin's LIVE overrides for one theme, exactly as saved. */
-  async getTokenOverrides(key: ThemeKey): Promise<ScopedTokenSet> {
-    return normalizeScoped(await this.readOwn(TOKENS_KEY, LEGACY_TOKENS_KEY, key));
+  async getTokenOverrides(key: ThemeKey, tx?: Prisma.TransactionClient): Promise<ScopedTokenSet> {
+    return normalizeScoped(await this.readOwn(TOKENS_KEY, LEGACY_TOKENS_KEY, key, tx));
   },
 
   /**
@@ -732,16 +767,7 @@ export const appearanceService = {
       })] : []),
     ]);
 
-    // Twenty per theme — one busy theme must not push another's history out.
-    const oldest = await prisma.styleHistory.findMany({
-      where:   { themeKey: key },
-      orderBy: { createdAt: "desc" },
-      skip:    20,
-      select:  { id: true },
-    });
-    if (oldest.length > 0) {
-      await prisma.styleHistory.deleteMany({ where: { id: { in: oldest.map((r) => r.id) } } });
-    }
+    await pruneStyleHistory(key, prisma);
 
     // Signal every open client to pull the new CSS.
     await this.bumpStyleVersion();
