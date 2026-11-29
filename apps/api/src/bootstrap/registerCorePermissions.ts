@@ -47,6 +47,7 @@ const MOD_PERMS = [
   CorePermissions.MODERATION_PROTECTED,
   CorePermissions.MODERATION_WARN_EXPIRY_OVERRIDE,
   CorePermissions.MODERATION_BAN_LENGTH_OVERRIDE,
+  CorePermissions.MODERATION_BAN_LIFT_OTHERS,
 ];
 
 const GRANTS: Record<string, string[]> = {

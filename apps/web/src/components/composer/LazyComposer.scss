@@ -1,0 +1,9 @@
+// Holds the composer's place while its code arrives, so the page does not jump.
+.xt-composer-loading {
+  min-height: 9rem;
+  background: var(--c-card);
+  border: 1px solid var(--c-border);
+  border-radius: var(--card-radius);
+}
+
+.xt-article-loading { min-height: 12rem; }

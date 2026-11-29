@@ -169,6 +169,33 @@
     padding: 1px 4px;
   }
 
+  /* Compact (Theme Studio's Add popover): two across, a glyph and a name. */
+  &__grid--compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+
+    .lay-lib__tile { align-items: center; gap: 8px; padding: 8px; }
+    .lay-lib__glyph { width: 24px; height: 24px; }
+    .lay-lib__text { flex: 1; }
+    .lay-lib__name {
+      display: block;
+      font-size: var(--fs-xs);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .lay-lib__badge { display: none; }
+  }
+
+  &__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-2);
+    p { margin: 0; }
+  }
+
   &__empty,
   &__hint {
     margin: 0;

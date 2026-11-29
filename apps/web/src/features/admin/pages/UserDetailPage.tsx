@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAdminGroups } from "../hooks/useAdminGroups";
 import { useTranslation } from "react-i18next";
 import { useParams, Link } from "react-router-dom";
 import type { AwardedBadge, BadgeRow } from "@xentium/contracts";
@@ -317,10 +318,7 @@ export function UserDetailPage() {
     queryFn: () => api.get(`/admin/users/${id}`),
     enabled: !!id,
   });
-  const { data: allGroups = [] } = useQuery<Group[]>({
-    queryKey: ["acp-groups-list"],
-    queryFn: () => api.get<Group[]>("/admin/groups"),
-  });
+  const { data: allGroups = [] } = useAdminGroups<Group>();
   const { data: held = [] } = useQuery<AwardedBadge[]>({
     queryKey: ["admin-user-badges", id],
     queryFn:  () => api.get(`/user-badges/${id}`),

@@ -25,6 +25,7 @@
  * belongs to the landing page's own conversion flow.
  */
 import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { useOnline } from "../../hooks/useOnline";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { blockPropSchemas, type LocalizedText } from "@xentium/contracts";
@@ -59,12 +60,9 @@ const ON_HOME: { allowedTemplates: string[] } = { allowedTemplates: ["home"] };
 // home cards keep their own queries instead of threading a context.
 
 const useStats = () =>
-  useQuery<Stats>({ queryKey: ["guest-stats"], queryFn: () => api.get("/home/stats") }).data;
+  // The footer shows the same numbers: one key and one lifetime, so one request.
+  useQuery<Stats>({ queryKey: ["home-stats"], queryFn: () => api.get("/home/stats"), staleTime: 300_000 }).data;
 
-const useOnline = () =>
-  useQuery<OnlineData>({
-    queryKey: ["online-count"], queryFn: () => api.get("/online"), refetchInterval: 60_000,
-  }).data;
 
 /**
  * Feed sources stay a SETTING, not a block prop.
@@ -157,7 +155,7 @@ function GuestHeroText({ props }: BlockProps<{
   const navigate = useNavigate();
   const { t } = useTranslation("common", { keyPrefix: "guestHome.stats" });
   const stats = useStats();
-  const online = useOnline();
+  const online = useOnline().data as OnlineData | undefined;
   const siteName = useSiteConfig().data?.siteName || "Xentium";
 
   // `{site}` and `{members}` are substituted rather than concatenated so word order
@@ -279,7 +277,7 @@ registerBlock({
     showCategories: boolean; showOnline: boolean; showTags: boolean;
   }>) => {
     const navigate = useNavigate();
-    const online = useOnline();
+    const online = useOnline().data as OnlineData | undefined;
     const categories = useQuery({
       queryKey: ["article-categories"], queryFn: () => articleCategoriesApi.tree(),
     }).data ?? [];

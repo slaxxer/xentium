@@ -155,7 +155,9 @@ export function TreeNode({
   ctx: TreeCtx;
 }) {
   const def = getBlock(node.type);
-  const isContainer = !!def?.container;
+  // A SEALED container (the account menu) is one row: its children are its parts,
+  // switched on and off in its settings, never placed or reordered here.
+  const isContainer = !!def?.container && !def.sealed;
   const children = node.children ?? [];
   const restricted = isRestricted(node.visibility);
 

@@ -194,10 +194,11 @@
   --menu-fg-muted:      var(--c-fg-muted);
   --menu-fw:            500;
   --menu-title-fw:      700;
-  // The header's action pill (Theme Studio → "User menu").
-  --usermenu-bg:        rgba(20, 22, 42, 0.78);
-  --usermenu-fg:        #e9ebff;
-  --usermenu-line:      rgba(255, 255, 255, 0.13);
+  // The header's action pill (Theme Studio → "User menu"): a dark wash over the
+  // masthead, one row of icons with no dividers between them.
+  --usermenu-bg:        rgba(0, 0, 0, 0.3);
+  --usermenu-fg:        #ffffff;
+  --usermenu-line:      transparent;
   --usermenu-fw:        700;
   --usermenu-radius:    var(--radius-md);
 
@@ -344,10 +345,11 @@
   --menu-item-hover-bg: var(--c-bg-hover);
   --menu-fw:            500;
   --menu-title-fw:      700;
-  // The account pill sits on the white header: no capsule of its own.
-  --usermenu-bg:     transparent;
-  --usermenu-fg:     var(--c-fg);
-  --usermenu-line:   var(--c-border);
+  // The account pill in the masthead: a dark wash over the band's gradient, white
+  // icons, no dividers between them. (In the navbar the menu is plain icons.)
+  --usermenu-bg:     rgba(0, 0, 0, 0.3);
+  --usermenu-fg:     #ffffff;
+  --usermenu-line:   transparent;
   --usermenu-fw:     600;
   --usermenu-radius: var(--radius-md);
 

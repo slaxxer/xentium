@@ -12,6 +12,37 @@ import { revokeUserAccessTokens } from "../auth/session-revocation.js";
 import { staffGroupKeys } from "../../shared/utils/staff.js";
 import { removeArticleComment } from "../articles/comment.remove.js";
 import { emit } from "../../core/events/events.js";
+import { hasPermission } from "../../shared/middleware/requirePermission.js";
+import { XEC } from "../../shared/errors/xec.js";
+
+/**
+ * May `actorId` lift this ban? Their own, always (the route already checked they may
+ * ban). Anyone else's, or one the system issued (attributed to the oldest admin, so
+ * it is "someone else's" for every moderator), only with moderation.ban.lift.others.
+ * Every way of lifting a ban goes through here: the ACP user pages and the log.
+ */
+export async function assertMayLiftBan(ban: { issuedById: string }, actorId: string): Promise<void> {
+  if (ban.issuedById === actorId) return;
+  if (await hasPermission(actorId, CorePermissions.MODERATION_BAN_LIFT_OTHERS)) return;
+  throw new XentiumError({
+    code: XEC.MOD_LIFT_OTHERS_FORBIDDEN, httpStatus: 403,
+    message: "You can only lift bans you issued yourself, unless you hold moderation.ban.lift.others",
+  });
+}
+
+/**
+ * Who a SYSTEM ban is recorded under: `issued_by` is a required FK and there is no
+ * system user, so the oldest admin (the longest-standing holder of admin.access),
+ * while the mod log records SYSTEM.
+ */
+async function systemBanIssuerId(): Promise<string | null> {
+  const admin = await prisma.user.findFirst({
+    where:   { groups: { some: { group: { permissions: { some: { permission: { key: CorePermissions.ADMIN_ACCESS } } } } } } },
+    orderBy: { createdAt: "asc" },
+    select:  { id: true },
+  });
+  return admin?.id ?? null;
+}
 
 
 // Find the most recent unresolved case linking a user (used to decide whether a
@@ -130,13 +161,16 @@ async function notifyPermHolders(permKey: string, opts: {
 }
 
 /**
- * Where a warning's notification takes its member: their own profile's Warnings tab,
- * with that warning highlighted.
+ * Where a warning's or a ban's notification takes its member: their own profile's
+ * Warnings tab (their moderation record), with that warning or ban picked out.
  */
-async function warningLink(userId: string, warningId: string): Promise<string> {
+export async function standingLink(userId: string, focus: { warning?: string; ban?: string } = {}): Promise<string> {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { username: true } });
-  return user ? `/u/${encodeURIComponent(user.username)}?tab=warnings&warning=${warningId}` : "/account";
+  if (!user) return "/account";
+  const pick = focus.warning ? `&warning=${focus.warning}` : focus.ban ? `&ban=${focus.ban}` : "";
+  return `/u/${encodeURIComponent(user.username)}?tab=warnings${pick}`;
 }
+const warningLink = (userId: string, warningId: string) => standingLink(userId, { warning: warningId });
 
 export const moderationService = {
   // ── Reports ──────────────────────────────────────────────────────────────
@@ -354,11 +388,16 @@ export const moderationService = {
     });
     if (alreadyBanned) return;
 
+    // Not the moderator whose warning tripped it: the ban would count as theirs, to
+    // lift without moderation.ban.lift.others. With no admin at all the ban still
+    // happens (unlike the opt-in multi-account scan), under whoever tripped it.
+    const issuedById = (await systemBanIssuerId()) ?? triggeredById;
     const reason = `Automatic ban — warning threshold reached`;
+    let banId = "";
     await prisma.$transaction(async (tx) => {
-      await tx.moderationBan.create({
-        data: { userId, issuedById: triggeredById, type, reason, status: "active", expiresAt },
-      });
+      banId = (await tx.moderationBan.create({
+        data: { userId, issuedById, type, reason, status: "active", expiresAt },
+      })).id;
       await tx.user.update({
         where: { id: userId },
         data:  { bannedUntil: type === "permanent" ? new Date("9999-12-31") : expiresAt },
@@ -386,6 +425,8 @@ export const moderationService = {
       title:    "Your account has been suspended",
       i18n:     { key: "common:notify.banSuspended" },
       body:     reason,
+      link:     await standingLink(userId, { ban: banId }),
+      meta:     { banId },
       channels: ["in_app", "email"],
     });
   },
@@ -475,10 +516,11 @@ export const moderationService = {
         results.push({ userId: user.id, username: user.username, skipped: true, reason: "already banned" });
         continue;
       }
+      let banId = "";
       await prisma.$transaction(async (tx) => {
-        await tx.moderationBan.create({
+        banId = (await tx.moderationBan.create({
           data: { userId: user.id, issuedById: actorId, type: "permanent", reason: BAN_REASON, status: "active", expiresAt: null },
-        });
+        })).id;
         await tx.user.update({ where: { id: user.id }, data: { bannedUntil: new Date("9999-12-31") } });
         // ⚠ Signed out everywhere, in the same transaction — as a single ban does.
         // This used to leave every session alive, so an account banned from a case
@@ -506,6 +548,8 @@ export const moderationService = {
         body:     BAN_REASON,
         // No reason typed = core's own default reason, which then translates too.
         i18n:     { key: reason?.trim() ? "common:notify.banPermanent" : "common:notify.banCasePolicy" },
+        link:     await standingLink(user.id, { ban: banId }),
+        meta:     { banId },
         channels: ["in_app"],
       });
       results.push({ userId: user.id, username: user.username, skipped: false });
@@ -538,20 +582,14 @@ export const moderationService = {
   },
 
   /** Auto-ban accounts the security scan judged to be the same person
-   *  (multi-accounting). System action: `issued_by` is a required FK and there
-   *  is no system user, so it's attributed to the oldest admin while the mod log
-   *  records SYSTEM. Bans every non-staff, not-already-banned account permanently
-   *  and alerts the mod team. Returns the banned usernames. Opt-in (§15 override)
-   *  — the caller checks `moderation.auto_ban_multiaccounts` before invoking. */
+   *  (multi-accounting). A system ban (`systemBanIssuerId`). Bans every non-staff,
+   *  not-already-banned account permanently and alerts the mod team. Returns the
+   *  banned usernames. Opt-in (§15 override) — the caller checks
+   *  `moderation.auto_ban_multiaccounts` before invoking. */
   async autoBanMultiaccounts(userIds: string[], reason: string, textKey?: string): Promise<string[]> {
     const STAFF_KEYS = await staffGroupKeys();
-    // "The oldest admin" = the longest-standing holder of admin.access.
-    const admin = await prisma.user.findFirst({
-      where:   { groups: { some: { group: { permissions: { some: { permission: { key: CorePermissions.ADMIN_ACCESS } } } } } } },
-      orderBy: { createdAt: "asc" },
-      select:  { id: true },
-    });
-    if (!admin) return [];   // no admin to attribute the ban to — skip
+    const issuerId = await systemBanIssuerId();
+    if (!issuerId) return [];   // no admin to attribute the ban to — skip
 
     const users = await prisma.user.findMany({
       where:   { id: { in: userIds } },
@@ -564,10 +602,11 @@ export const moderationService = {
       const already = await prisma.moderationBan.findFirst({ where: { userId: user.id, status: "active" } });
       if (already) continue;
 
+      let banId = "";
       await prisma.$transaction(async (tx) => {
-        await tx.moderationBan.create({
-          data: { userId: user.id, issuedById: admin.id, type: "permanent", reason, status: "active", expiresAt: null },
-        });
+        banId = (await tx.moderationBan.create({
+          data: { userId: user.id, issuedById: issuerId, type: "permanent", reason, status: "active", expiresAt: null },
+        })).id;
         await tx.user.update({ where: { id: user.id }, data: { bannedUntil: new Date("9999-12-31") } });
         await tx.moderationLog.create({
           data: { actorId: null, actorType: "system", action: "ban.auto_issued", targetType: "user", targetId: user.id, reason },
@@ -581,12 +620,14 @@ export const moderationService = {
         body:     reason,
         // The caller's reason as a translation (`<ns>:…` with .title/.body), when it has one.
         i18n:     { key: textKey ?? "common:notify.banPermanent" },
+        link:     await standingLink(user.id, { ban: banId }),
+        meta:     { banId },
         channels: ["in_app"],
       });
       banned.push(user.username);
     }
 
-    if (banned.length > 0) await notifyCaseManagersOfBan(banned.join(", "), "multi_account_suspicion", admin.id);
+    if (banned.length > 0) await notifyCaseManagersOfBan(banned.join(", "), "multi_account_suspicion", issuerId);
     return banned;
   },
 
@@ -927,10 +968,11 @@ export const moderationService = {
 
     const length = checkBanLength((await getModPolicy()).bans, data.type, data.expiresAt);
 
+    let banId = "";
     await prisma.$transaction(async (tx) => {
-      await tx.moderationBan.create({
+      banId = (await tx.moderationBan.create({
         data: { userId: data.userId, issuedById: data.issuedById, type: data.type, reason: data.reason, status: "active", expiresAt: data.expiresAt ?? null },
-      });
+      })).id;
       const bannedUntil = data.type === "permanent" ? new Date("9999-12-31") : (data.expiresAt ?? null);
       await tx.user.update({ where: { id: data.userId }, data: { bannedUntil } });
       await tx.session.updateMany({ where: { userId: data.userId, revokedAt: null }, data: { revokedAt: new Date() } });
@@ -954,6 +996,8 @@ export const moderationService = {
       title:    data.type === "permanent" ? "Your account has been permanently suspended" : "Your account has been temporarily suspended",
       i18n:     { key: data.type === "permanent" ? "common:notify.banPermanent" : "common:notify.banTemporary" },
       body:     data.reason,
+      link:     await standingLink(data.userId, { ban: banId }),
+      meta:     { banId },
       channels: ["in_app", "email"],
     });
 
@@ -1081,10 +1125,35 @@ export const moderationService = {
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
       include: { issuedBy: { select: { id: true, username: true, ...badgeColorSelect } } },
     });
-    return bans.map((b) => ({
-      id: b.id, type: b.type, reason: b.reason, status: b.status,
-      expiresAt: b.expiresAt, createdAt: b.createdAt, issuedBy: toUserRef(b.issuedBy),
-    }));
+    // Who lifted each, by name.
+    const lifterIds = [...new Set(bans.map((b) => b.liftedBy).filter((x): x is string => !!x))];
+    const lifters = lifterIds.length
+      ? await prisma.user.findMany({ where: { id: { in: lifterIds } }, select: { id: true, username: true, ...badgeColorSelect } })
+      : [];
+    // Which the SYSTEM issued (the warning ladder, the multi-account scan). There is no
+    // system user, so the row names whoever it is attributed to; the mod log knows
+    // better. A member has one active ban at a time, so an automatic entry belongs to
+    // the newest ban created at or before it (same transaction, ban row first).
+    const autoLogs = await prisma.moderationLog.findMany({
+      where:  { targetType: "user", targetId: userId, action: "ban.auto_issued" },
+      select: { createdAt: true },
+    });
+    const bySystem = new Set<string>();
+    const byAge = [...bans].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    for (const l of autoLogs) {
+      const ban = byAge.find((b) => b.createdAt.getTime() <= l.createdAt.getTime());
+      if (ban) bySystem.add(ban.id);
+    }
+    return bans.map((b) => {
+      const lifter = lifters.find((u) => u.id === b.liftedBy);
+      return {
+        id: b.id, type: b.type, reason: b.reason, status: b.status,
+        expiresAt: b.expiresAt, createdAt: b.createdAt, issuedBy: toUserRef(b.issuedBy),
+        bySystem: bySystem.has(b.id),
+        liftedAt: b.liftedAt,
+        liftedBy: lifter ? toUserRef(lifter) : null,
+      };
+    });
   },
 
   /** Force-logout: revoke every active session for the user. Logged.
@@ -1126,6 +1195,7 @@ export const moderationService = {
   async liftBanById(banId: string, liftedById: string) {
     const ban = await prisma.moderationBan.findUnique({ where: { id: banId } });
     if (!ban || ban.status !== "active") throw XentiumError.notFound("Active ban not found");
+    await assertMayLiftBan(ban, liftedById);
 
     await prisma.$transaction(async (tx) => {
       await tx.moderationBan.update({ where: { id: banId }, data: { status: "lifted", liftedAt: new Date(), liftedBy: liftedById } });
@@ -1142,6 +1212,8 @@ export const moderationService = {
       title:    "Your account suspension has been lifted",
       i18n:     { key: "common:notify.banLifted" },
       body:     "Your suspension has been removed. You can now log in.",
+      link:     await standingLink(ban.userId, { ban: banId }),
+      meta:     { banId },
       channels: ["in_app"],
     });
   },

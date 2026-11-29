@@ -168,7 +168,8 @@
     "signInToBypass": "Le mode maintenance est actif. Connectez-vous pour le contourner.",
     "notAuthorized": "Votre compte n'est pas autorisé à contourner la maintenance.",
     "email": "E-mail",
-    "emailPlaceholder": "vous@exemple.fr",
+    "username": "Pseudo",
+    "identifier": "E-mail ou pseudo",
     "password": "Mot de passe",
     "pin": "PIN de connexion",
     "signIn": "Se connecter",
@@ -193,6 +194,17 @@
     },
     "updatesLabel": "Actualités :",
     "staffSignIn": "Connexion équipe",
+    "linkName": {
+      "link": "Lien",
+      "discord": "Discord",
+      "x": "X",
+      "github": "GitHub",
+      "mastodon": "Mastodon",
+      "telegram": "Telegram",
+      "youtube": "YouTube",
+      "status": "Page d'état",
+      "email": "Écrivez-nous"
+    },
     "autoRefreshNote": "Cette page se recharge d'elle-même dès que nous avons terminé, inutile de l'actualiser.",
     "code": "Code d’authentification"
   },

@@ -1,4 +1,5 @@
 import i18n from "i18next";
+import { fetchBranding } from "../hooks/useBranding";
 import { LegalConsentGate } from "../features/auth/LegalConsentGate";
 import { TwoFactorPrompt } from "../features/auth/TwoFactorPrompt";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,12 +27,13 @@ import { useInstallStatus } from "../features/installer/hooks/useInstallState";
 import { useSiteConfig, type FeatureKey } from "../hooks/useSiteConfig";
 import { useMaintenance } from "../features/maintenance/useMaintenance";
 import { MaintenancePage } from "../features/maintenance/MaintenancePage";
-import { api } from "../lib/api";
+import { api, onApiWrite } from "../lib/api";
+import { seedBootQueries } from "../lib/bootData";
 import { setBadgeShadows, type GroupShadowConfig } from "../lib/badgeShadow";
 import { setRankImages } from "../lib/rankImage";
 import { useAuth } from "../hooks/useAuth";
 import { useActivityLogger } from "../hooks/useActivityLogger";
-import { loadTokenCss, startStyleSync, onStyleVersionChange } from "../lib/liveStyle";
+import { loadTokenCss, startStyleSync, onStyleVersionChange, onSiteEvent } from "../lib/liveStyle";
 import { syncFavicon, TOKENS_APPLIED_EVENT } from "../lib/siteFavicon";
 import { LAYOUTS_QUERY_KEY, isDraftLayout, isLayoutPreview } from "../layout/useLayout";
 import { installPreviewBridge } from "../layout/previewBridge";
@@ -95,6 +97,9 @@ const ScheduledJobsPage = lazy(() => import("../features/admin/pages/ScheduledJo
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      // Going back to a page within this time shows what it fetched instead of asking
+      // again. A query that must stay live says so itself.
+      staleTime: 30_000,
       retry: (failureCount, error) => {
         const status = (error as any)?.status;
         if (status && status >= 400 && status < 500) return false;
@@ -103,6 +108,14 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+seedBootQueries(queryClient);
+
+// A write may change anything a cached read holds. Mark it all out of date, so the next
+// page asks again, without refetching what is on screen: mutations do that themselves.
+onApiWrite(() => { void queryClient.invalidateQueries({ refetchType: "none" }); });
+// Maintenance arrives on the live stream instead of a tight poll.
+onSiteEvent("maintenance", () => { void queryClient.invalidateQueries({ queryKey: ["maintenance"] }); });
 
 // A component, not a constant element: the text is read when it renders, in the
 // reader's language, not once when this module loads.
@@ -449,7 +462,7 @@ function FaviconSync() {
   const installed = !!install?.installed || (installError as any)?.status === 410;
   const { data } = useQuery<{ iconUrl: string | null }>({
     queryKey: ["pub-branding"],
-    queryFn:  () => api.get("/appearance/branding"),
+    queryFn:  () => fetchBranding(),
     staleTime: 300_000,
     enabled:   installed,
   });

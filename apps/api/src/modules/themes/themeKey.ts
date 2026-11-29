@@ -9,6 +9,7 @@
  * Deliberately free of the appearance and layout services: both import this, and the
  * theme service imports both of them.
  */
+import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../infrastructure/db.js";
 import { XentiumError } from "../../shared/errors/XentiumError.js";
 import { XEC } from "../../shared/errors/xec.js";
@@ -99,11 +100,11 @@ export function bustThemeBaseline(id?: string): void {
  * A payload from before the collapse to one palette may still carry `{light, dark}`
  * tokens; the light half is the one that ever rendered, so it is the one kept.
  */
-export async function themeBaseline(key: ThemeKey): Promise<ThemeBaseline> {
+export async function themeBaseline(key: ThemeKey, tx?: Prisma.TransactionClient): Promise<ThemeBaseline> {
   if (!key) return EMPTY;
-  const hit = baselineMemo.get(key);
+  const hit = !tx && baselineMemo.get(key);
   if (hit) return hit;
-  const row = await prisma.theme.findUnique({ where: { id: key }, select: { payload: true } });
+  const row = await (tx ?? prisma).theme.findUnique({ where: { id: key }, select: { payload: true } });
   const p = (row?.payload ?? {}) as {
     documents?: Record<string, LayoutDocument>; tokens?: unknown; customCss?: unknown; frame?: unknown;
   };
@@ -117,6 +118,6 @@ export async function themeBaseline(key: ThemeKey): Promise<ThemeBaseline> {
     customCss: typeof p.customCss === "string" ? p.customCss : "",
     frame:     (p.frame ?? null) as SiteFrame | null,
   };
-  baselineMemo.set(key, out);
+  if (!tx) baselineMemo.set(key, out);
   return out;
 }

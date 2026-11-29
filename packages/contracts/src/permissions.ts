@@ -58,6 +58,11 @@ export const CorePermissions = {
   // when they issue one. Moderators follow the template.
   MODERATION_WARN_EXPIRY_OVERRIDE: "moderation.warn.expiry.override",
   MODERATION_BAN_LENGTH_OVERRIDE:  "moderation.ban.length.override",
+  // Whoever may ban may lift their OWN bans. Lifting one another moderator issued,
+  // or one the system issued on its own (a multi-account auto-ban), takes this key:
+  // a moderator cannot quietly undo a colleague's or the site's decision. Supermod
+  // and Admin hold it by default.
+  MODERATION_BAN_LIFT_OTHERS:      "moderation.ban.lift.others",
 
   // Profile comments (§40)
   PROFILE_COMMENT_CREATE:      "profile.comment.create",
@@ -109,6 +114,7 @@ export const PERMISSION_IMPLIES: Readonly<Record<string, readonly string[]>> = {
   "article.revisions.restore":  ["article.revisions.view"],
   "moderation.warn.expiry.override": ["moderation.warn.manage"],
   "moderation.ban.length.override":  ["moderation.ban.manage"],
+  "moderation.ban.lift.others":      ["moderation.ban.manage"],
 };
 
 /** `keys` plus everything they imply, without duplicates. */

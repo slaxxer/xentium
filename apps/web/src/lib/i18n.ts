@@ -1,4 +1,5 @@
 import i18n from "i18next";
+import { takeBootValue } from "./bootData";
 import { initReactI18next } from "react-i18next";
 import Backend from "i18next-http-backend";
 import LanguageDetector from "i18next-browser-languagedetector";
@@ -78,9 +79,13 @@ export function hasExplicitLocale(): boolean {
 export async function applySiteDefaultLocale(): Promise<void> {
   if (hasExplicitLocale()) return;
   try {
-    const res = await fetch("/api/meta/site-locale");
-    if (!res.ok) return;
-    const { locale } = (await res.json()) as { locale: string | null };
+    let answer = takeBootValue("locale");
+    if (!answer) {
+      const res = await fetch("/api/meta/site-locale");
+      if (!res.ok) return;
+      answer = (await res.json()) as { locale: string | null };
+    }
+    const { locale } = answer;
     if (locale && (LOCALE_CODES as string[]).includes(locale)) {
       await i18n.changeLanguage(locale);
     }

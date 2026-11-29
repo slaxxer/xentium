@@ -12,6 +12,10 @@ import { useTranslation } from "react-i18next";
 import type { BlockNode } from "@xentium/contracts";
 import { collectIds, findNode, newBlockId, placeBetween, type Regions } from "../../../layout/blockTree";
 import { BlockBackgroundFields } from "./BlockBackground";
+import { IconPicker } from "../../../components/IconPicker";
+import { slotRegistry } from "../../../plugins/slotRegistry";
+import { USER_MENU_PARTS, type UserMenuPart } from "../../../layout/userMenuParts";
+import { accountMenuPlace, placeAccountMenu } from "../../../layout/accountMenuPlacement";
 import "./ChromeSettings.scss";
 
 interface Props {
@@ -145,10 +149,31 @@ export function HeaderSettings({ node, regions, onProps, onTree }: Props) {
             onToggle={() => set({ showTagline: p.showTagline === false })} />
         </>
       )}
-      <div className="chrome-set__label">{t("chrome.buttons")}</div>
-      <Check on={p.showButtons !== false} label={t("chrome.loginAccount")}
-        hint={p.showButtons === false ? t("chrome.buttonsOffHint") : undefined}
-        onToggle={() => set({ showButtons: p.showButtons === false })} />
+      {/* WHERE the account menu sits, as a move in the tree: the editor shows it where
+          it is stored (accountMenuPlacement.ts). A header with no menu block (an old
+          one with loose account pieces) keeps the switch. */}
+      {accountMenuPlace(regions) ? (
+        <div className="chrome-set__block">
+          <div className="chrome-set__label">{t("chrome.accountIn")}</div>
+          <div className="lay__seg" role="group" aria-label={t("chrome.accountIn")}>
+            {(["masthead", "navbar"] as const).map((o) => (
+              <button key={o} type="button" aria-pressed={accountMenuPlace(regions) === o}
+                className={accountMenuPlace(regions) === o ? "is-on" : ""}
+                onClick={() => onTree(placeAccountMenu(regions, o))}>
+                {t(o === "masthead" ? "chrome.place.first" : "chrome.place.second")}
+              </button>
+            ))}
+          </div>
+          <p className="acp-hint">{t("chrome.accountInHint")}</p>
+        </div>
+      ) : (
+        <>
+          <div className="chrome-set__label">{t("chrome.buttons")}</div>
+          <Check on={p.showButtons !== false} label={t("chrome.loginAccount")}
+            hint={p.showButtons === false ? t("chrome.buttonsOffHint") : undefined}
+            onToggle={() => set({ showButtons: p.showButtons === false })} />
+        </>
+      )}
       <SearchPlacement regions={regions} onTree={onTree} />
     </div>
   );
@@ -225,8 +250,88 @@ export function NavbarSettings({ node, regions, onProps, onTree }: Props) {
   );
 }
 
+/**
+ * The account menu, as ONE block: which of its parts it shows. Each part is a child
+ * in the document (so older headers and theme packages keep rendering), added at its
+ * place in `USER_MENU_PARTS` when switched on and removed when switched off. The bell
+ * and the shield keep their icon choice here, since they are no longer selected alone.
+ */
+export function UserMenuSettings({ node, regions, onTree }: Props) {
+  const { t } = useTranslation("acp");
+  const parts = node.children ?? [];
+  const has = (type: UserMenuPart) => parts.some((n) => n.type === type);
+  const plugins = slotRegistry.getHeaderWidgets().map((w) => w.label ?? w.id);
+
+  const editMenu = (fn: (menu: BlockNode) => void) => {
+    const next = structuredClone(regions);
+    const found = findNode(next, node.id);
+    if (!found) return;
+    fn(found.node);
+    onTree(next);
+  };
+
+  const toggle = (type: UserMenuPart) => editMenu((menu) => {
+    const kids = menu.children ?? [];
+    if (kids.some((n) => n.type === type)) {
+      menu.children = kids.filter((n) => n.type !== type);
+      return;
+    }
+    const rank = (tp: string) => {
+      const i = (USER_MENU_PARTS as readonly string[]).indexOf(tp);
+      return i < 0 ? USER_MENU_PARTS.length : i;
+    };
+    // In its canonical place among the parts that are there; anything else a stored
+    // menu holds keeps its spot.
+    const at = kids.findIndex((n) => rank(n.type) > rank(type));
+    const added: BlockNode = {
+      id: newBlockId(collectIds(regions)), type,
+      props: type === "search" ? { expanded: false } : {},
+    };
+    menu.children = at < 0 ? [...kids, added] : [...kids.slice(0, at), added, ...kids.slice(at)];
+  });
+
+  const setIcon = (type: "modTool" | "notifications", icon: string | undefined) => editMenu((menu) => {
+    for (const n of menu.children ?? []) {
+      if (n.type !== type) continue;
+      // Absent = the default glyph: never stored.
+      if (icon) n.props = { ...n.props, icon };
+      else { n.props = { ...n.props }; delete n.props.icon; }
+    }
+  });
+  const iconOf = (type: "modTool" | "notifications") =>
+    (parts.find((n) => n.type === type)?.props as { icon?: string } | undefined)?.icon ?? "";
+
+  return (
+    <div className="chrome-set">
+      <div className="chrome-set__label">{t("chrome.userMenu.parts")}</div>
+      <p className="acp-hint">{t("chrome.userMenu.partsHint")}</p>
+      {USER_MENU_PARTS.map((type) => (
+        <div key={type}>
+          <Check on={has(type)} label={t(`chrome.userMenu.part.${type}`)}
+            hint={type === "headerWidgets"
+              ? (plugins.length ? t("chrome.userMenu.pluginList", { names: plugins.join(", ") }) : t("chrome.userMenu.noPlugins"))
+              : t(`chrome.userMenu.hint.${type}`)}
+            onToggle={() => toggle(type)} />
+          {(type === "modTool" || type === "notifications") && has(type) && (
+            <details className="chrome-set__icon">
+              <summary>{t("chrome.userMenu.icon")}</summary>
+              <IconPicker value={iconOf(type)} onChange={(tok) => setIcon(type, tok || undefined)} />
+              {iconOf(type) && (
+                <button type="button" className="lay__browse" onClick={() => setIcon(type, undefined)}>
+                  {t("layoutEditor.iconOverrideClear")}
+                </button>
+              )}
+            </details>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Which blocks get a chrome panel instead of the generic form. */
 export const CHROME_SETTINGS: Record<string, (p: Props) => ReactNode> = {
   header: HeaderSettings,
   navbar: NavbarSettings,
+  userMenu: UserMenuSettings,
 };

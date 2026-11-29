@@ -14,7 +14,7 @@ import { api } from "../lib/api";
 import { toast } from "../lib/toast";
 import { apiErrorMessage } from "../lib/swal";
 import { resolveImageSource } from "../layout/blocks/sectionBackground";
-import { Composer } from "./composer/Composer";
+import { Composer } from "./composer/LazyComposer";
 
 export function ImageField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const { t } = useTranslation("acp");

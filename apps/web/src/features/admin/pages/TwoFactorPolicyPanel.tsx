@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { ADMIN_GROUPS_KEY, useAdminGroups } from "../hooks/useAdminGroups";
 import { useTranslation } from "react-i18next";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { faShieldHalved, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { CorePermissions } from "@xentium/contracts";
 import { FontAwesomeIcon } from "../../../components/Icon";
@@ -36,7 +37,7 @@ export function TwoFactorPolicyPanel() {
   const { t } = useTranslation("acp");
   const qc = useQueryClient();
   const { user: me } = useAuth();
-  const { data: groups } = useQuery<GroupRow[]>({ queryKey: ["acp-groups-2fa"], queryFn: () => api.get("/admin/groups") });
+  const { data: groups } = useAdminGroups<GroupRow>();
 
   const saved = groups ? dutyOf(groups) : undefined;
   const [draft, setDraft] = useState<Duty>({});
@@ -60,7 +61,7 @@ export function TwoFactorPolicyPanel() {
       for (const g of changed) {
         await api.patch(`/admin/groups/${g.id}/permissions`, v[g.id] ? { grant: [DUTY], revoke: [] } : { grant: [], revoke: [DUTY] });
       }
-      await qc.invalidateQueries({ queryKey: ["acp-groups-2fa"] });
+      await qc.invalidateQueries({ queryKey: ADMIN_GROUPS_KEY });
       await qc.invalidateQueries({ queryKey: ["auth", "me"] });
     },
     onDiscard: () => { if (groups) setDraft(dutyOf(groups)); },

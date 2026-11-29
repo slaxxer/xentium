@@ -151,8 +151,39 @@ async function request<T>(method: string, path: string, body?: unknown, retry = 
     throw err;
   }
 
+  if (method !== "GET" && !QUIET_WRITE.test(path)) notifyWrite();
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+/** Writes that change nothing a page shows: counting a visit or a view. */
+const QUIET_WRITE = /^\/activity\/visit|\/view$/;
+const writeListeners = new Set<() => void>();
+
+/** Called after every write that succeeded. The app uses it to retire cached reads. */
+export function onApiWrite(fn: () => void): () => void {
+  writeListeners.add(fn);
+  return () => writeListeners.delete(fn);
+}
+
+function notifyWrite(): void {
+  for (const fn of writeListeners) fn();
+}
+
+const inFlight = new Map<string, Promise<unknown>>();
+
+/**
+ * Two parts of a page asking for the same thing at the same moment share one request,
+ * including add-ons that keep their own cache keys. Only while it is in the air, and
+ * per signed-in session: the answer can depend on who is asking.
+ */
+function sharedGet<T>(path: string): Promise<T> {
+  const key = `${authStore.token ?? ""} ${uiLocale()} ${path}`;
+  const running = inFlight.get(key);
+  if (running) return running as Promise<T>;
+  const started = request<T>("GET", path).finally(() => inFlight.delete(key));
+  inFlight.set(key, started);
+  return started;
 }
 
 /**
@@ -233,7 +264,7 @@ export function holdFatalErrors(on: boolean): void {
 }
 
 export const api = {
-  get:    <T>(path: string)                 => request<T>("GET",    path),
+  get:    <T>(path: string)                 => sharedGet<T>(path),
   post:   <T>(path: string, body?: unknown) => request<T>("POST",   path, body),
   put:    <T>(path: string, body?: unknown) => request<T>("PUT",    path, body),
   patch:  <T>(path: string, body?: unknown) => request<T>("PATCH",  path, body),

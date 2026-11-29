@@ -477,10 +477,12 @@
       },
       "links": {
         "label": "Onde acompanhar as novidades",
-        "desc": "Mostrados como pequenas ligações com ícone no rodapé do ecrã de manutenção.",
+        "desc": "Mostrados como ligações com nome no fundo do ecrã de manutenção. Use https:// ou mailto:.",
         "add": "Adicionar ligação",
         "remove": "Remover ligação",
-        "cycleIcon": "Alterar ícone"
+        "cycleIcon": "Alterar ícone",
+        "nameLabel": "Nome da ligação",
+        "urlLabel": "Endereço da ligação"
       },
       "staffLink": {
         "label": "Ligação de acesso da equipa",
@@ -2159,6 +2161,7 @@
     "entries_one": "{{count}} entrada",
     "entries_other": "{{count}} entradas",
     "today": "Hoje",
+    "banActive": "Ainda ativo",
     "yesterday": "Ontem",
     "automatic": "Verificação automática",
     "unknown": "Membro desconhecido",
@@ -2173,7 +2176,8 @@
       "by": "Por",
       "target": "Sobre",
       "reason": "Motivo",
-      "open": "Abrir"
+      "open": "Abrir",
+      "undo": "Desfazer"
     },
     "openTarget": {
       "user": "Página do membro",
@@ -4332,11 +4336,11 @@
       },
       "panel": {
         "title": "As definições estão à direita",
-        "body": "Altere as definições, escolha as colunas de uma secção ou quem vê um bloco. Sem nada selecionado, este lado mostra o seu tema. Ctrl+Z anula tudo."
+        "body": "Clique num bloco e as definições dele abrem aqui: o conteúdo, o aspeto e quem o vê. Mover, copiar e remover estão no próprio bloco. Clique num espaço vazio para fechar. Ctrl+Z anula tudo."
       },
       "add": {
         "title": "Construa com secções",
-        "body": "Uma página é uma pilha de secções. Arraste uma secção pronta para entre duas secções e depois arraste blocos para as suas colunas. Ao arrastar, uma linha mostra cada sítio possível."
+        "body": "Uma página é uma pilha de secções. Prima + para adicionar uma secção pronta ou um bloco: arraste-o para a página ou clique para o adicionar a seguir ao que selecionou. Ao arrastar, uma linha mostra cada sítio possível."
       },
       "mode": {
         "title": "Veja o que alterou",
@@ -4396,6 +4400,29 @@
       "themeHint": "Aplica-se a todas as páginas. Clique em algo na página para alterar só isso.",
       "fixedText": "Escreveu por cima do texto traduzido, por isso este texto é agora igual em todos os idiomas.",
       "useTranslated": "Usar novamente o texto traduzido"
+    },
+    "draftSaved": "Rascunho guardado",
+    "resetPage": "Repor página",
+    "tools": {
+      "label": "Ferramentas",
+      "add": "Adicionar uma secção ou um bloco",
+      "outline": "Estrutura da página"
+    },
+    "addSearch": "Pesquisar secções e blocos",
+    "inspector": {
+      "content": "Conteúdo",
+      "look": "Aspeto",
+      "visibility": "Visibilidade",
+      "tip": "Dica: clique duas vezes num texto da página para escrever por cima.",
+      "position": "{{n}} de {{total}}"
+    },
+    "moreView": "Mais opções de visualização",
+    "zoomLabel": "Zoom",
+    "zones": {
+      "header": "Cabeçalho",
+      "navbar": "Barra de navegação",
+      "body": "Página",
+      "footer": "Rodapé"
     }
   },
   "groups": {
@@ -4785,11 +4812,11 @@
     "stateNoSeat": "Sem lugar",
     "stateInactive": "Inativo",
     "seatsShort": "{{used}} / {{total}}",
-    "updatesNone": "—",
     "update": "Atualizar",
     "unreachableTitle": "Marketplace inacessível",
     "emptyTitle": "Esta conta ainda não tem nada",
-    "retry": "Tentar novamente"
+    "retry": "Tentar novamente",
+    "updatesLifetime": "Vitalícia"
   },
   "badges": {
     "eyebrow": "Membros",
@@ -5213,7 +5240,29 @@
     "smallLogoHint": "Útil quando o cabeçalho já rolou.",
     "smallLogoForced": "Sempre ligado enquanto o cabeçalho estiver oculto.",
     "right": "Direita",
-    "accountMenu": "Menu da conta"
+    "accountMenu": "Menu da conta",
+    "userMenu": {
+      "parts": "O que o menu da conta mostra",
+      "partsHint": "O menu é um só bloco: clique em qualquer um dos seus ícones na página para chegar aqui. O avatar fica sempre no fim.",
+      "part": {
+        "modTool": "Ferramenta de moderação",
+        "notifications": "Sino de notificações",
+        "headerWidgets": "Ícones de extensões",
+        "adminLink": "Ligação ao painel de administração",
+        "search": "Pesquisa"
+      },
+      "hint": {
+        "modTool": "Só os moderadores a veem.",
+        "notifications": "Só para membros.",
+        "adminLink": "Só a equipa com acesso de administração a vê.",
+        "search": "Para todos, incluindo visitantes."
+      },
+      "pluginList": "Das suas extensões: {{names}}",
+      "noPlugins": "Neste momento nenhuma extensão adiciona aqui um ícone.",
+      "icon": "Mudar o ícone"
+    },
+    "accountIn": "O menu da conta fica em",
+    "accountInHint": "Também o pode arrastar na página. Aparece onde o colocar."
   },
   "studio": {
     "title": "Theme Studio",
@@ -5247,7 +5296,9 @@
     "resetCancel": "Cancelar",
     "resetStaged": "Valores predefinidos em rascunho. Confirme a pré-visualização e publique.",
     "resetNothing": "Este tema já está tal como vem.",
-    "coreName": "Core"
+    "coreName": "Core",
+    "back": "Voltar aos temas",
+    "more": "Mais ações"
   },
   "savebar": {
     "region": "Alterações não salvas",
@@ -6307,6 +6358,7 @@
       "moderation.protected": "Conta como equipa (não pode ser avisado nem banido)",
       "moderation.warn.expiry.override": "Alterar durante quanto tempo um aviso conta",
       "moderation.ban.length.override": "Alterar quanto tempo dura um banimento",
+      "moderation.ban.lift.others": "Remover banimentos de outros ou do sistema",
       "message.send": "Enviar mensagens privadas",
       "admin.plugins": "Gerir plugins no painel de administração",
       "plugin.install": "Instalar plugins",

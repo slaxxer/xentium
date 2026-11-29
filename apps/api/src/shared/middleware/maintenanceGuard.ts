@@ -1,6 +1,7 @@
 import type { RequestHandler } from "express";
 import { XEC } from "@xentium/contracts";
 import { verifyAccess } from "../../modules/auth/auth.tokens.js";
+import { invalidTokenError } from "@xentium/auth";
 import { maintenanceService } from "../../modules/maintenance/maintenance.service.js";
 import { isOpenDuringMaintenance } from "../../modules/maintenance/maintenanceOpenPaths.js";
 
@@ -32,12 +33,16 @@ export const maintenanceGuard: RequestHandler = async (req, res, next) => {
     // Identify the requester (if signed in) and check bypass eligibility.
     const token = req.headers.authorization?.replace("Bearer ", "");
     if (token) {
+      let userId: string;
       try {
-        const { userId } = await verifyAccess(token);
-        if (await maintenanceService.userMayBypass(userId)) return next();
+        ({ userId } = await verifyAccess(token));
       } catch {
-        /* invalid token → treated as anonymous below */
+        // An expired or invalid token is a 401, as everywhere else: the ACP then renews
+        // it and repeats the request. Answering "maintenance" instead locked admins out
+        // 15 minutes after their last renewal, until they reloaded the page.
+        return next(invalidTokenError());
       }
+      if (await maintenanceService.userMayBypass(userId)) return next();
     }
 
     res.status(503).json({

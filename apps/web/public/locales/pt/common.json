@@ -168,7 +168,8 @@
     "signInToBypass": "O modo de manutenção está ativo. Inicia sessão para o contornar.",
     "notAuthorized": "A tua conta não pode contornar a manutenção.",
     "email": "E-mail",
-    "emailPlaceholder": "tu@exemplo.pt",
+    "username": "Nome de utilizador",
+    "identifier": "Email ou nome de utilizador",
     "password": "Palavra-passe",
     "pin": "PIN de acesso",
     "signIn": "Iniciar sessão",
@@ -193,6 +194,17 @@
     },
     "updatesLabel": "Novidades:",
     "staffSignIn": "Acesso da equipa",
+    "linkName": {
+      "link": "Ligação",
+      "discord": "Discord",
+      "x": "X",
+      "github": "GitHub",
+      "mastodon": "Mastodon",
+      "telegram": "Telegram",
+      "youtube": "YouTube",
+      "status": "Página de estado",
+      "email": "Escreva-nos"
+    },
     "autoRefreshNote": "Esta página volta sozinha assim que terminarmos, não é preciso recarregar.",
     "code": "Código de autenticação"
   },

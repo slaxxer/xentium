@@ -46,6 +46,14 @@ export interface BlockDefinition<P = any, C = any> {
    * where a track belongs. A plugin container gets the same restriction for free.
    */
   childTypes?: string[];
+  /**
+   * SEALED: a container edited as ONE block. Its children are its parts — the editor
+   * selects the container when any part is clicked, never offers a drop into it, and
+   * the outline shows it as one row; its own settings panel switches the parts on and
+   * off. The document still stores them as children, so a saved header or a theme
+   * package written before it was sealed renders exactly as it did. (The account menu.)
+   */
+  sealed?: boolean;
   /** Editor-facing metadata. Absent for blocks that exist but aren't user-placeable. */
   editorMeta?: {
     label: string;
@@ -146,7 +154,7 @@ export function listPlaceableBlocks(templateKey: string, parentType?: string): B
     if (!meta || meta.retired) return false;
     if (meta.allowedTemplates && !meta.allowedTemplates.includes(templateKey)) return false;
     if (parentType) {
-      if (!parent?.container) return false;
+      if (!parent?.container || parent.sealed) return false;
       if (parent.childTypes && !parent.childTypes.includes(b.type)) return false;
       if (meta.onlyInside && !meta.onlyInside.includes(parentType)) return false;
     } else if (meta.onlyInside) {
@@ -161,8 +169,13 @@ export function acceptsChild(parentType: string | null, childType: string): bool
   const child = blocks.get(childType);
   if (parentType == null) return !child?.editorMeta?.onlyInside;
   const parent = blocks.get(parentType);
-  if (!parent?.container) return false;
+  if (!parent?.container || parent.sealed) return false;
   if (parent.childTypes && !parent.childTypes.includes(childType)) return false;
   const only = child?.editorMeta?.onlyInside;
   return !only || only.includes(parentType);
+}
+
+/** Whether a block type is edited as one block, its children being its parts. */
+export function isSealed(type: string | null | undefined): boolean {
+  return !!type && !!blocks.get(type)?.sealed;
 }

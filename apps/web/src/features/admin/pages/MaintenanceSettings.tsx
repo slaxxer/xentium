@@ -317,12 +317,23 @@ export function MaintenanceSettings({ draft, set, groups }: Props) {
                 >
                   <FontAwesomeIcon icon={LINK_ICONS[l.icon] ?? faLink} />
                 </button>
-                <input
-                  className="inp inp--sm"
-                  value={l.url}
-                  placeholder="https://"
-                  onChange={(e) => set("maintenance.links", links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))}
-                />
+                <div className="mnt-linkfields">
+                  <input
+                    className="inp inp--sm"
+                    value={l.label}
+                    maxLength={60}
+                    aria-label={tr("links.nameLabel")}
+                    placeholder={t(`common:maintenance.linkName.${l.icon}`)}
+                    onChange={(e) => set("maintenance.links", links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
+                  />
+                  <input
+                    className="inp inp--sm"
+                    value={l.url}
+                    aria-label={tr("links.urlLabel")}
+                    placeholder="https://"
+                    onChange={(e) => set("maintenance.links", links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))}
+                  />
+                </div>
                 <RemoveButton
                   label={tr("links.remove")}
                   onClick={() => set("maintenance.links", links.filter((_, j) => j !== i))}

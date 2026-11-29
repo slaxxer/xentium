@@ -4,7 +4,7 @@ import { FontAwesomeIcon } from "../../components/Icon";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
   faComments, faUser, faLock, faRightToBracket, faShieldHalved, faRotate,
-  faClock, faCheck, faXmark, faLink, faHashtag, faAt, faCodeBranch,
+  faCheck, faXmark, faLink, faHashtag, faAt, faCodeBranch,
   faPaperPlane, faPlay, faSignal, faEnvelope,
 } from "@fortawesome/free-solid-svg-icons";
 import { api } from "../../lib/api";
@@ -76,18 +76,33 @@ export function MaintenancePage({ status, blocked, onSignedIn }: Props) {
   // A locked-out account always gets a way in, even with the footer link hidden.
   const showStaffLink = status.staffLink || blocked;
 
+  const hasWork = showSteps || showBar;
+  const hasServices = status.services.length > 0;
+  const hh = pad(Math.floor(left / 3_600_000));
+  const mm = pad(Math.floor(left / 60_000) % 60);
+  const ss = pad(Math.floor(left / 1000) % 60);
+
   return (
     <main className={`mt mt--bg-${status.background}`}>
       <div className="mt__bg" aria-hidden="true" />
 
-      <div className="mt__wrap">
+      {/* The site is still here, only paused: its outline stays behind the sheet. */}
+      <header className="mt__bar">
         <div className="mt__brand">
           <SiteLogo size={34} imgClassName="mt__logo-img"
             wordmark={<span className="mt__wordmark">{siteConfig?.siteName || "Xentium"}</span>} />
         </div>
+        <div className="mt__barghost" aria-hidden="true"><i /><i /><i /><i /></div>
+      </header>
+      <div className="mt__ghost" aria-hidden="true">
+        {[0, 1, 2].map((n) => (
+          <div key={n} className="mt__ghostcard"><i /><i /><i /><b /></div>
+        ))}
+      </div>
 
-        <section className="mt-card">
-          <div className="mt-card__top">
+      <section className="mt-sheet">
+        <div className="mt-sheet__inner">
+          <div className="mt-sheet__top">
             <span className="mt-badge"><i />{t("maintenance.badge")}</span>
             {status.autoRefresh && (
               <span className="mt-selfupdate">
@@ -96,114 +111,111 @@ export function MaintenancePage({ status, blocked, onSignedIn }: Props) {
             )}
           </div>
 
-          <h1 className="mt-card__title">{status.title || t("maintenance.defaultTitle")}</h1>
-          <p className="mt-card__lead">{status.message || t("maintenance.defaultMessage")}</p>
-
-          {showCountdown && (
-            <div className="mt-countdown">
-              <div className="mt-countdown__grid">
-                <div className="mt-cd">
-                  <div className="mt-cd__n">{pad(Math.floor(left / 3_600_000))}</div>
-                  <div className="mt-cd__l">{t("maintenance.hours")}</div>
+          <div className="mt-sheet__lede">
+            <div className="mt-sheet__words">
+              <h1 className="mt-sheet__title">{status.title || t("maintenance.defaultTitle")}</h1>
+              <p className="mt-sheet__lead">{status.message || t("maintenance.defaultMessage")}</p>
+            </div>
+            {showCountdown && (
+              <div className="mt-countdown">
+                <div
+                  className="mt-countdown__clock"
+                  role="timer"
+                  aria-label={`${hh} ${t("maintenance.hours")}, ${mm} ${t("maintenance.minutes")}, ${ss} ${t("maintenance.seconds")}`}
+                >
+                  {hh}:{mm}:{ss}
                 </div>
-                <div className="mt-cd">
-                  <div className="mt-cd__n">{pad(Math.floor(left / 60_000) % 60)}</div>
-                  <div className="mt-cd__l">{t("maintenance.minutes")}</div>
-                </div>
-                <div className="mt-cd mt-cd--sec">
-                  <div className="mt-cd__n">{pad(Math.floor(left / 1000) % 60)}</div>
-                  <div className="mt-cd__l">{t("maintenance.seconds")}</div>
-                </div>
+                {backOnline && (
+                  <div className="mt-countdown__eta">{t("maintenance.backOnlineAround", { time: backOnline })}</div>
+                )}
               </div>
-              {backOnline && (
-                <div className="mt-countdown__eta">
-                  <FontAwesomeIcon icon={faClock} />
-                  {t("maintenance.backOnlineAround", { time: backOnline })}
+            )}
+          </div>
+
+          {(hasWork || hasServices) && (
+            <div className={`mt-sheet__facts${hasWork && hasServices ? " is-two" : ""}`}>
+              {showSteps && (
+                <div>
+                  <div className="mt-block__head">
+                    <h2 className="mt-block__title">{t("maintenance.whatWereDoing")}</h2>
+                    <span className="mt-block__aside">
+                      {t("maintenance.stepCaption", { current: currentStep, total: steps.length })}
+                    </span>
+                  </div>
+                  <ol className="mt-steps">
+                    {steps.map((name, i) => {
+                      const n = i + 1;
+                      const state = n < currentStep ? "done" : n === currentStep ? "current" : "todo";
+                      return (
+                        <li key={`${n}-${name}`} className={`mt-step is-${state}`}>
+                          <span className="mt-step__dot">
+                            {state === "done" && <FontAwesomeIcon icon={faCheck} />}
+                            {state === "current" && <span className="mt-step__pip" />}
+                          </span>
+                          <span className="mt-step__name">{name}</span>
+                          <span className="mt-step__state">
+                            {state === "current" ? t("maintenance.stepInProgress")
+                              : state === "done" ? t("maintenance.stepDone")
+                              : t("maintenance.stepQueued")}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
                 </div>
               )}
-            </div>
-          )}
 
-          {showSteps && (
-            <div className="mt-block">
-              <div className="mt-block__head">
-                <span className="mt-block__title">{t("maintenance.whatWereDoing")}</span>
-                <span className="mt-block__aside">
-                  {t("maintenance.stepCaption", { current: currentStep, total: steps.length })}
-                </span>
-              </div>
-              <ol className="mt-steps">
-                {steps.map((name, i) => {
-                  const n = i + 1;
-                  const state = n < currentStep ? "done" : n === currentStep ? "current" : "todo";
-                  return (
-                    <li key={`${n}-${name}`} className={`mt-step is-${state}`}>
-                      {n < steps.length && <span className="mt-step__line" aria-hidden="true" />}
-                      <span className="mt-step__dot">
-                        {state === "done" && <FontAwesomeIcon icon={faCheck} />}
-                        {state === "current" && <span className="mt-step__pip" />}
-                      </span>
-                      <span className="mt-step__name">{name}</span>
-                      <span className="mt-step__state">
-                        {state === "current" ? t("maintenance.stepInProgress")
-                          : state === "done" ? t("maintenance.stepDone")
-                          : t("maintenance.stepQueued")}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          )}
+              {showBar && (
+                <div>
+                  <div className="mt-block__head">
+                    <h2 className="mt-block__title">{label || t("maintenance.stepInProgress")}</h2>
+                    <span className="mt-block__aside">{percent}%</span>
+                  </div>
+                  <div className="mt-bar"><div className="mt-bar__fill" style={{ width: `${percent}%` }} /></div>
+                </div>
+              )}
 
-          {showBar && (
-            <div className="mt-block mt-block--bar">
-              <div className="mt-bar"><div className="mt-bar__fill" style={{ width: `${percent}%` }} /></div>
-              <div className="mt-bar__meta">
-                <span className="mt-bar__label">{label || t("maintenance.stepInProgress")}</span>
-                <span className="mt-bar__pct">{percent}%</span>
-              </div>
-            </div>
-          )}
-
-          {status.services.length > 0 && (
-            <div className="mt-block">
-              <div className="mt-block__title">{t("maintenance.affectedServices")}</div>
-              <ul className="mt-svcs">
-                {status.services.map((s, i) => (
-                  <li key={`${i}-${s.name}`} className="mt-svc">
-                    <span className="mt-svc__name">{s.name}</span>
-                    <span className={`mt-svc__state is-${s.status}`}>
-                      <i />{t(`maintenance.service.${s.status}`)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              {hasServices && (
+                <div>
+                  <div className="mt-block__head">
+                    <h2 className="mt-block__title">{t("maintenance.affectedServices")}</h2>
+                  </div>
+                  <ul className="mt-svcs">
+                    {status.services.map((s, i) => (
+                      <li key={`${i}-${s.name}`} className="mt-svc">
+                        <span className="mt-svc__name">{s.name}</span>
+                        <span className={`mt-svc__state is-${s.status}`}>
+                          <i />{t(`maintenance.service.${s.status}`)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
 
           {blocked && <div className="mt-notice">{t("maintenance.notAuthorized")}</div>}
 
-          {(status.links.length > 0 || showStaffLink) && (
-            <div className="mt-card__foot">
+          {(status.links.length > 0 || showStaffLink || status.autoRefresh) && (
+            <div className="mt-sheet__foot">
               {status.links.length > 0 && (
-                <div className="mt-links">
-                  <span className="mt-links__label">{t("maintenance.updatesLabel")}</span>
+                <nav className="mt-links" aria-label={t("maintenance.updatesLabel")}>
                   {status.links.map((l, i) => (
                     <a
                       key={`${i}-${l.url}`}
                       className="mt-links__a"
                       href={l.url}
-                      title={l.label || undefined}
-                      aria-label={l.label || l.icon}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
                       <FontAwesomeIcon icon={LINK_ICONS[l.icon] ?? faLink} />
+                      {l.label || t(`maintenance.linkName.${l.icon}`)}
                     </a>
                   ))}
-                </div>
+                </nav>
               )}
+              {status.autoRefresh && <p className="mt-sheet__note">{t("maintenance.autoRefreshNote")}</p>}
               {showStaffLink && (
                 <button type="button" className="mt-stafflink" onClick={() => setSignInOpen(true)}>
                   <FontAwesomeIcon icon={faLock} />{t("maintenance.staffSignIn")}
@@ -211,10 +223,8 @@ export function MaintenancePage({ status, blocked, onSignedIn }: Props) {
               )}
             </div>
           )}
-        </section>
-
-        {status.autoRefresh && <p className="mt__note">{t("maintenance.autoRefreshNote")}</p>}
-      </div>
+        </div>
+      </section>
 
       {signInOpen && (
         <StaffSignInDialog onClose={() => setSignInOpen(false)} onSignedIn={onSignedIn} />
@@ -227,7 +237,12 @@ export function MaintenancePage({ status, blocked, onSignedIn }: Props) {
  *  the maintenance screen reads as a status page first and a login second. */
 function StaffSignInDialog({ onClose, onSignedIn }: { onClose: () => void; onSignedIn: () => void }) {
   const { t } = useTranslation("common");
-  const [email, setEmail] = useState("");
+  const { data: siteConfig } = useSiteConfig();
+  // The way in the admin chose (ACP → Settings → Login), as the main sign-in form asks it.
+  const loginMethod = siteConfig?.auth?.loginMethod ?? "email";
+  const idLabel = t(loginMethod === "username" ? "maintenance.username"
+    : loginMethod === "either" ? "maintenance.identifier" : "maintenance.email");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [pin, setPin] = useState("");
   const [requiresPin, setRequiresPin] = useState(false);
@@ -255,7 +270,7 @@ function StaffSignInDialog({ onClose, onSignedIn }: { onClose: () => void; onSig
         onSignedIn();
         return;
       }
-      const body: Record<string, unknown> = { email, password };
+      const body: Record<string, unknown> = { identifier, password };
       if (requiresPin) body.loginPin = pin;
       const res = await api.post<LoginRes>("/auth/login", body);
       if (res.requiresTotp && res.ticket) {
@@ -301,11 +316,11 @@ function StaffSignInDialog({ onClose, onSignedIn }: { onClose: () => void; onSig
 
           <form onSubmit={submit}>
             <div className="mt-field">
-              <label htmlFor="mtEmail">{t("maintenance.email")}</label>
+              <label htmlFor="mtIdentifier">{idLabel}</label>
               <div className="mt-inputwrap">
                 <FontAwesomeIcon className="ic" icon={faUser} />
-                <input id="mtEmail" type="email" autoComplete="username" required autoFocus
-                  value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("maintenance.emailPlaceholder")} />
+                <input id="mtIdentifier" type={loginMethod === "email" ? "email" : "text"} autoComplete="username" required autoFocus
+                  value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder={idLabel} />
               </div>
             </div>
             <div className="mt-field">

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAdminGroups } from "../hooks/useAdminGroups";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -39,10 +40,7 @@ export function PermissionsPage() {
   const [edits, setEdits] = useState<Edits>({});
   const [saving, setSaving] = useState(false);
 
-  const { data: groups = [], isLoading: groupsLoading } = useQuery<Group[]>({
-    queryKey: ["acp-groups-list"],
-    queryFn: () => api.get("/admin/groups"),
-  });
+  const { data: groups = [], isLoading: groupsLoading } = useAdminGroups<Group>();
   const { data: rawPerms = [], isLoading: permsLoading } = useQuery<Permission[]>({
     queryKey: ["acp-permissions-all"],
     queryFn: () => api.get("/admin/permissions"),

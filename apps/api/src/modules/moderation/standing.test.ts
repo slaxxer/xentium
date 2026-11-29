@@ -14,6 +14,8 @@ let member = "", stranger = "", mod = "";
 async function cleanup() {
   await prisma.moderationWarning.deleteMany({ where: { user: { username: { startsWith: P } } } });
   await prisma.moderationBan.deleteMany({ where: { user: { username: { startsWith: P } } } });
+  const ids = (await prisma.user.findMany({ where: { username: { startsWith: P } }, select: { id: true } })).map((u) => u.id);
+  await prisma.moderationLog.deleteMany({ where: { targetId: { in: ids } } });
   await prisma.loginEvent.deleteMany({ where: { emailAttempted: { startsWith: P } } });
   await prisma.user.deleteMany({ where: { username: { startsWith: P } } });
   await prisma.setting.deleteMany({ where: { key: "moderation.policy" } });
@@ -58,7 +60,7 @@ describe("who may read a member's standing", () => {
     await expect(getStanding(member, stranger)).rejects.toMatchObject({ httpStatus: 403 });
   });
 
-  it("gives the member their warnings, with the issuer, but no bans or IPs", async () => {
+  it("gives the member their warnings and bans, with the issuer, but no IPs", async () => {
     const s = await getStanding(member, member);
     expect(s.isOwn).toBe(true);
     expect(s.warnings.map((w) => [w.reason, w.status])).toEqual(expect.arrayContaining([
@@ -66,7 +68,8 @@ describe("who may read a member's standing", () => {
     ]));
     expect(s.warnings.find((w) => w.reason === "spam")?.issuedBy.username).toBe(`${P}_mod`);
     expect(s.warnings.find((w) => w.reason === "forgiven")?.pardonedBy).toBe(`${P}_mod`);
-    expect(s).not.toHaveProperty("bans");
+    // Their own bans since 2026-11-01: the ban's notification links here.
+    expect((s as { bans?: Array<{ reason: string }> }).bans?.map((b) => b.reason)).toEqual(["earlier"]);
     expect(s).not.toHaveProperty("ips");
   });
 
@@ -95,5 +98,30 @@ describe("the ladder", () => {
   it("treats a warning past its date as expired before the nightly job runs", () => {
     expect(effectiveStatus({ status: "active", expiresAt: new Date(Date.now() - 1000) })).toBe("expired");
     expect(effectiveStatus({ status: "active", expiresAt: null })).toBe("active");
+  });
+});
+
+describe("the member's ban record", () => {
+  type Ban = { id: string; status: string; bySystem: boolean; liftedAt: Date | null; liftedBy: { username: string } | null };
+  const bansOf = async (viewer: string) => ((await getStanding(member, viewer)) as unknown as { bans: Ban[] }).bans;
+
+  it("names who lifted a ban, and when", async () => {
+    const at = new Date();
+    const ban = await prisma.moderationBan.create({ data: {
+      userId: member, issuedById: mod, type: "permanent", reason: "lifted one", status: "lifted", liftedAt: at, liftedBy: mod,
+    } });
+    const row = (await bansOf(member)).find((b) => b.id === ban.id)!;
+    expect(row.status).toBe("lifted");
+    expect(row.liftedBy?.username).toBe(`${P}_mod`);
+    expect(row.liftedAt?.getTime()).toBe(at.getTime());
+  });
+
+  it("marks a ban the system issued, though the row names someone", async () => {
+    const at = new Date();
+    const auto = await prisma.moderationBan.create({ data: { userId: member, issuedById: mod, type: "permanent", reason: "auto", status: "active", createdAt: at } });
+    await prisma.moderationLog.create({ data: { actorId: null, actorType: "system", action: "ban.auto_issued", targetType: "user", targetId: member, reason: "auto", createdAt: at } });
+    const bans = await bansOf(mod);
+    expect(bans.find((b) => b.id === auto.id)?.bySystem).toBe(true);
+    expect(bans.find((b) => b.id !== auto.id)?.bySystem).toBe(false);
   });
 });

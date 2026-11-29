@@ -1,4 +1,5 @@
 import { useMemo, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useAdminGroups } from "../hooks/useAdminGroups";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,10 +29,7 @@ export function GroupsPage() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
 
-  const { data: groups = [], isLoading } = useQuery<Group[]>({
-    queryKey: ["acp-groups-list"],
-    queryFn:  () => api.get("/admin/groups"),
-  });
+  const { data: groups = [], isLoading } = useAdminGroups<Group>();
   const { data: allPermissions = [] } = useQuery<Permission[]>({
     queryKey: ["acp-permissions-all"],
     queryFn:  () => api.get("/admin/permissions"),

@@ -49,14 +49,18 @@ const providerParam = z.object({ provider: z.string() }).transform((p, c) => {
 // ── What this install offers ────────────────────────────────────────────────
 
 /** Public: the sign-in page shows only the buttons that work here. */
-export async function methodsHandler(_req: Request, res: Response) {
-  res.json({
+export async function authMethods() {
+  return {
     passkeys: relyingParty().available,
     // Without SMTP a link can only reach the server log, which is fine while
     // developing and useless in production.
     magicLink: (await isEmailConfigured()) || !prod,
     providers: await enabledProviders(),
-  });
+  };
+}
+
+export async function methodsHandler(_req: Request, res: Response) {
+  res.json(await authMethods());
 }
 
 // ── The welcome side of the sign-in page ────────────────────────────────────
@@ -71,7 +75,11 @@ const DOORWAY_TTL_MS = 60_000;
  * nobody).
  */
 export async function doorwayHandler(_req: Request, res: Response) {
-  if (doorwayCache && Date.now() - doorwayCache.at < DOORWAY_TTL_MS) { res.json(doorwayCache.body); return; }
+  res.json(await doorwayStats());
+}
+
+export async function doorwayStats() {
+  if (doorwayCache && Date.now() - doorwayCache.at < DOORWAY_TTL_MS) return doorwayCache.body;
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600_000);
   const [members, joinedThisWeek, newest, onlineCount] = await Promise.all([
     prisma.user.count({ where: { isActive: true } }),
@@ -96,7 +104,7 @@ export async function doorwayHandler(_req: Request, res: Response) {
       .map((u) => ({ username: u.username, avatar: resolveAvatar(u.avatar) })),
   };
   doorwayCache = { at: Date.now(), body };
-  res.json(body);
+  return body;
 }
 
 // ── Passkeys ─────────────────────────────────────────────────────────────────

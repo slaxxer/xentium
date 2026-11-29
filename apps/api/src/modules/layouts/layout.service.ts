@@ -53,6 +53,8 @@ import {
   type LayoutSelector,
   type TemplateKey,
 } from "@xentium/contracts";
+import type { Prisma } from "../../generated/prisma/client.js";
+import { runPublishTransaction } from "../themes/publishTransaction.js";
 import { prisma } from "../../infrastructure/db.js";
 import { XentiumError } from "../../shared/errors/XentiumError.js";
 import { XEC } from "../../shared/errors/xec.js";
@@ -80,7 +82,8 @@ const rowKey = (themeKey: ThemeKey, templateKey: string, variant: string, scope:
  * Published documents per theme, read on nearly every page render. Expire after 30s
  * as a backstop; every writer busts them.
  */
-const publishedMemo = new Map<ThemeKey, { at: number; map: ScopeMap; frame: SiteFrame | null }>();
+type LayoutScope = { map: ScopeMap; frame: SiteFrame | null };
+const publishedMemo = new Map<ThemeKey, { at: number; value: Promise<LayoutScope> }>();
 const PUBLISHED_TTL = 30_000;
 
 /** A theme's shipped documents, parsed. Busted with the theme's baseline. */
@@ -97,31 +100,43 @@ export function bustThemeLayouts(themeId?: string): void {
   }
 }
 
-async function loadScope(scope: Scope, themeKey: ThemeKey): Promise<ScopeMap> {
-  const rows = await prisma.layout.findMany({ where: { scope, themeKey } });
-  const out: ScopeMap = new Map();
+async function loadLayoutScope(scope: Scope, themeKey: ThemeKey, db: Prisma.TransactionClient = prisma): Promise<LayoutScope> {
+  const rows = await db.layout.findMany({ where: { scope, themeKey } });
+  const map: ScopeMap = new Map();
+  let frame: SiteFrame | null = null;
   for (const row of rows) {
+    if (row.templateKey === SITE_FRAME_ROW_KEY && row.variant === DEFAULT_VARIANT) {
+      frame = parseSiteFrame(row.document);
+      continue;
+    }
     const key = row.templateKey as TemplateKey;
     // A retired core key, or a template whose plugin is currently disabled. Ignored
     // rather than crashed on — and, crucially, the ROW is left alone: turning a
     // plugin off must never be what deletes an admin's arrangement of its pages.
-    // (The site frame's row fails this too, and is read by `loadFrame`.)
     if (!isKnownTemplate(key)) continue;
     const { document, usedDefault } = parseLayoutDocument(key, row.document);
     // A stored document that no longer validates is a bug or a downgrade. Serving
     // the fallback is the right answer; silently persisting the broken one is not.
-    if (!usedDefault) out.set(cacheKey(key, row.variant), document);
+    if (!usedDefault) map.set(cacheKey(key, row.variant), document);
   }
-  return out;
+  return { map, frame };
 }
 
-async function published(themeKey: ThemeKey): Promise<{ map: ScopeMap; frame: SiteFrame | null }> {
+async function loadScope(scope: Scope, themeKey: ThemeKey): Promise<ScopeMap> {
+  return (await loadLayoutScope(scope, themeKey)).map;
+}
+
+async function published(themeKey: ThemeKey): Promise<LayoutScope> {
   const hit = publishedMemo.get(themeKey);
-  if (hit && Date.now() - hit.at < PUBLISHED_TTL) return hit;
-  const [map, frame] = await Promise.all([loadScope("published", themeKey), loadFrame("published", themeKey)]);
-  const entry = { at: Date.now(), map, frame };
-  publishedMemo.set(themeKey, entry);
-  return entry;
+  if (hit && Date.now() - hit.at < PUBLISHED_TTL) return hit.value;
+  const value = loadLayoutScope("published", themeKey);
+  publishedMemo.set(themeKey, { at: Date.now(), value });
+  try {
+    return await value;
+  } catch (error) {
+    if (publishedMemo.get(themeKey)?.value === value) publishedMemo.delete(themeKey);
+    throw error;
+  }
 }
 
 /**
@@ -148,15 +163,15 @@ function codeDefault(templateKey: TemplateKey): LayoutDocument {
  * A document that does not parse is treated as absent — the CODE default is not what
  * the theme ships, but it is a page, which a broken file is not.
  */
-async function shippedDocs(themeKey: ThemeKey): Promise<Record<string, LayoutDocument>> {
-  const hit = baselineDocsMemo.get(themeKey);
+async function shippedDocs(themeKey: ThemeKey, tx?: Prisma.TransactionClient): Promise<Record<string, LayoutDocument>> {
+  const hit = !tx && baselineDocsMemo.get(themeKey);
   if (hit) return hit;
   const out: Record<string, LayoutDocument> = {};
-  for (const [key, raw] of Object.entries((await themeBaseline(themeKey)).documents)) {
+  for (const [key, raw] of Object.entries((await themeBaseline(themeKey, tx)).documents)) {
     const { document, usedDefault } = parseLayoutDocument(key as TemplateKey, raw);
     if (!usedDefault) out[key] = document;
   }
-  baselineDocsMemo.set(themeKey, out);
+  if (!tx) baselineDocsMemo.set(themeKey, out);
   return out;
 }
 
@@ -195,8 +210,8 @@ async function loadFrame(scope: Scope, themeKey: ThemeKey): Promise<SiteFrame | 
 }
 
 /** What the theme ships as its frame, or null. */
-async function shippedFrame(themeKey: ThemeKey): Promise<SiteFrame | null> {
-  const raw = (await themeBaseline(themeKey)).frame;
+async function shippedFrame(themeKey: ThemeKey, tx?: Prisma.TransactionClient): Promise<SiteFrame | null> {
+  const raw = (await themeBaseline(themeKey, tx)).frame;
   if (!raw) return null;
   const parsed = siteFrameSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
@@ -436,6 +451,39 @@ export interface LayoutRowSnapshot {
   document:    unknown;
 }
 
+async function pendingLayoutDrafts(themeKey: ThemeKey, tx?: Prisma.TransactionClient) {
+  const [draft, live, shipped] = await Promise.all([
+    loadLayoutScope("draft", themeKey, tx),
+    tx ? loadLayoutScope("published", themeKey, tx) : published(themeKey),
+    shippedDocs(themeKey, tx),
+  ]);
+  const pending: { selector: LayoutSelector; document: object; schemaVersion: number }[] = [];
+  for (const [key, document] of draft.map) {
+    const sep = key.indexOf(SEP);
+    const templateKey = key.slice(0, sep) as TemplateKey;
+    const selector = { templateKey, variant: key.slice(sep + 1) };
+    const current = resolveIn(live.map, selector) ?? shipped[templateKey] ?? codeDefault(templateKey);
+    if (!same(document, current)) pending.push({ selector, document, schemaVersion: document.schemaVersion });
+  }
+  if (draft.frame && !sameFrame(draft.frame, live.frame ?? await shippedFrame(themeKey, tx) ?? DEFAULT_SITE_FRAME)) {
+    pending.push({ selector: FRAME_SELECTOR, document: draft.frame, schemaVersion: LAYOUT_SCHEMA_VERSION });
+  }
+  return pending;
+}
+
+export async function promoteLayoutDrafts(tx: Prisma.TransactionClient, themeKey: ThemeKey, userId: string | null) {
+  const pending = await pendingLayoutDrafts(themeKey, tx);
+  for (const { selector, document, schemaVersion } of pending) {
+    const data = { document, schemaVersion, updatedById: userId };
+    await tx.layout.upsert({
+      where: rowKey(themeKey, selector.templateKey, selector.variant, "published"),
+      update: data, create: { themeKey, ...selector, scope: "published", ...data },
+    });
+    await tx.layout.delete({ where: rowKey(themeKey, selector.templateKey, selector.variant, "draft") });
+  }
+  return pending.map((row) => row.selector);
+}
+
 export const layoutService = {
   /** What visitors get: the ACTIVE theme's published documents. */
   async getPublishedAll(): Promise<PublishedLayouts> {
@@ -582,55 +630,14 @@ export const layoutService = {
 
   /** Which (template, variant) pairs of one theme have a draft differing from live. */
   async getDraftStatus(themeKey: ThemeKey): Promise<{ pending: LayoutSelector[] }> {
-    const [drafts, live] = await Promise.all([loadScope("draft", themeKey), published(themeKey)]);
-    const pending: LayoutSelector[] = [];
-    for (const [key, draft] of drafts) {
-      const sep = key.indexOf(SEP);
-      const templateKey = key.slice(0, sep) as TemplateKey;
-      const variant = key.slice(sep + 1);
-      // Compared against what this selector would actually RESOLVE to, so a draft
-      // equal to the inherited document is correctly reported as no change.
-      const current = await resolve(live.map, { templateKey, variant }, themeKey);
-      if (!same(draft, current)) pending.push({ templateKey, variant });
-    }
-    // The frame publishes with the layouts — one Publish in the editor.
-    const frameDraft = await loadFrame("draft", themeKey);
-    if (frameDraft && !sameFrame(frameDraft, await liveFrame(themeKey))) pending.push(FRAME_SELECTOR);
-    return { pending };
+    const drafts = await pendingLayoutDrafts(themeKey);
+    return { pending: drafts.map((row) => row.selector) };
   },
 
-  /**
-   * Promote every pending draft of one theme to published, then clear those drafts.
-   * Site-wide within the theme, matching the appearance publish.
-   */
+  /** Layout-only publish, also used by older editors. */
   async publish(userId: string, themeKey: ThemeKey): Promise<{ published: LayoutSelector[] }> {
-    const { pending } = await this.getDraftStatus(themeKey);
-    if (pending.length === 0) return { published: [] };
-
-    const [drafts, frameDraft] = await Promise.all([loadScope("draft", themeKey), loadFrame("draft", themeKey)]);
-    await prisma.$transaction(async (tx) => {
-      for (const selector of pending) {
-        // The frame rides the same promotion; it is simply not a layout document.
-        const isFrame = selector.templateKey === SITE_FRAME_ROW_KEY;
-        const doc: object | undefined = isFrame
-          ? frameDraft ?? undefined
-          : drafts.get(cacheKey(selector.templateKey, selector.variant));
-        if (!doc) continue;
-        const schemaVersion = isFrame ? LAYOUT_SCHEMA_VERSION : (doc as LayoutDocument).schemaVersion;
-        await tx.layout.upsert({
-          where:  rowKey(themeKey, selector.templateKey, selector.variant, "published"),
-          update: { document: doc, schemaVersion, updatedById: userId },
-          create: {
-            themeKey, templateKey: selector.templateKey, variant: selector.variant, scope: "published",
-            document: doc, schemaVersion, updatedById: userId,
-          },
-        });
-        await tx.layout.deleteMany({
-          where: { themeKey, templateKey: selector.templateKey, variant: selector.variant, scope: "draft" },
-        });
-      }
-    });
-
+    const pending = await runPublishTransaction((tx) => promoteLayoutDrafts(tx, themeKey, userId));
+    if (!pending.length) return { published: [] };
     publishedMemo.delete(themeKey);
     // The style version is the channel every open tab already listens to.
     await appearanceService.bumpStyleVersion();
@@ -784,8 +791,8 @@ export const layoutService = {
   },
 
   /** One theme's PUBLISHED rows (site frame included), raw — what a Studio revision keeps. */
-  async snapshotPublished(themeKey: ThemeKey): Promise<PublishedRowSnapshot[]> {
-    const rows = await prisma.layout.findMany({
+  async snapshotPublished(themeKey: ThemeKey, db: Prisma.TransactionClient = prisma): Promise<PublishedRowSnapshot[]> {
+    const rows = await db.layout.findMany({
       where:  { themeKey, scope: "published" },
       select: { templateKey: true, variant: true, document: true, schemaVersion: true },
     });

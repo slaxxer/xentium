@@ -7,7 +7,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Request } from "express";
 import { appearanceService } from "../modules/appearance/appearance.service.js";
 import { layoutService } from "../modules/layouts/layout.service.js";
-import { injectLayouts, injectThemeCss } from "./serveWeb.js";
+import { injectLayouts, injectPluginPreloads, injectThemeCss, servePrecompressed } from "./serveWeb.js";
+import { prisma } from "../infrastructure/db.js";
+import express from "express";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import request from "supertest";
+import { gzipSync, brotliCompressSync } from "node:zlib";
+import { compressResponses } from "../shared/middleware/compress.js";
 
 const HTML = "<html><head><title>x</title></head><body></body></html>";
 const req = (cookie?: string) => ({ headers: cookie ? { cookie } : {} }) as unknown as Request;
@@ -77,5 +85,66 @@ describe("injectLayouts", () => {
     const themed = await injectLayouts(HTML, req("xt_theme=redline"));
     expect(forTheme).toHaveBeenCalledWith("redline");
     expect(themed).toContain('data-theme="redline"');
+  });
+});
+
+describe("injectPluginPreloads", () => {
+  const web = { entrypoints: { web: "web.js" } };
+
+  it("names the URL the app's loader will ask for, and only plugins with a web bundle", async () => {
+    vi.spyOn(prisma.installedPlugin, "findMany").mockResolvedValue([
+      { id: "forum", installedVersion: "1.0.0+a", manifest: web },
+      { id: "server-only", installedVersion: "1.0.0", manifest: { entrypoints: {} } },
+    ] as never);
+    const out = await injectPluginPreloads(HTML);
+    expect(out).toContain('<link rel="preload" as="script" href="/api/meta/plugin-web/forum?v=1.0.0%2Ba">');
+    expect(out).not.toContain("server-only");
+    expect(out.indexOf("preload")).toBeLessThan(out.indexOf("</head>"));
+  });
+
+  it("leaves the page alone when there are none", async () => {
+    vi.spyOn(prisma.installedPlugin, "findMany").mockResolvedValue([] as never);
+    expect(await injectPluginPreloads(HTML)).toBe(HTML);
+  });
+});
+
+describe("servePrecompressed", () => {
+  const JS = "console.log('hello');".repeat(200);
+  function site() {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "xt-web-"));
+    fs.mkdirSync(path.join(root, "assets"));
+    fs.writeFileSync(path.join(root, "assets/a.js"), JS);
+    fs.writeFileSync(path.join(root, "assets/a.js.br"), brotliCompressSync(JS));
+    fs.writeFileSync(path.join(root, "assets/a.js.gz"), gzipSync(JS));
+    fs.writeFileSync(path.join(root, "plain.js"), JS);
+    const app = express();
+    app.use(compressResponses);
+    app.use(servePrecompressed(root));
+    app.use(express.static(root));
+    return app;
+  }
+
+  it("serves brotli first, typed as the original file", async () => {
+    const res = await request(site()).get("/assets/a.js?v=1").set("Accept-Encoding", "gzip, br");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-encoding"]).toBe("br");
+    expect(res.headers["content-type"]).toMatch(/javascript/);
+    expect(res.headers.vary).toMatch(/Accept-Encoding/);
+    expect(res.text).toBe(JS);
+  });
+
+  it("falls back to gzip, then to the plain file", async () => {
+    const gz = await request(site()).get("/assets/a.js").set("Accept-Encoding", "gzip");
+    expect(gz.headers["content-encoding"]).toBe("gzip");
+    expect(gz.text).toBe(JS);
+    const plain = await request(site()).get("/assets/a.js").set("Accept-Encoding", "identity");
+    expect(plain.headers["content-encoding"]).toBeUndefined();
+    expect(plain.text).toBe(JS);
+  });
+
+  it("leaves a file with no compressed copy to the per-request compression", async () => {
+    const res = await request(site()).get("/plain.js").set("Accept-Encoding", "gzip");
+    expect(res.headers["content-encoding"]).toBe("gzip");
+    expect(res.text).toBe(JS);
   });
 });

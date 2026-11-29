@@ -23,7 +23,8 @@ import { emojiRouter, emojiAdminRouter } from "../modules/emojis/emojis.routes.j
 import { siteRouter } from "../modules/site/site.routes.js";
 import { themePublicRouter } from "../modules/themes/themePublic.routes.js";
 import { badgesAdminRouter, badgesPublicRouter } from "../modules/badges/badges.routes.js";
-import { siteService, type FeatureKey } from "../modules/site/site.service.js";
+import { siteService } from "../modules/site/site.service.js";
+import { enabledPluginList, siteLocale } from "./bootData.js";
 import { requireFeature } from "../shared/middleware/requireFeature.js";
 import { maintenanceRouter } from "../modules/maintenance/maintenance.routes.js";
 import { maintenanceGuard } from "../shared/middleware/maintenanceGuard.js";
@@ -46,6 +47,7 @@ import { extractedDir } from "../core/plugin-engine/plugin-engine.js";
 import { prisma } from "../infrastructure/db.js";
 import { globalApiLimiter } from "../shared/middleware/rateLimit.js";
 import { mountWebApp } from "./serveWeb.js";
+import { compressResponses } from "../shared/middleware/compress.js";
 import { registerCoreSources } from "../modules/seo/seo.core-sources.js";
 import { robots as seoRobots, sitemap as seoSitemap } from "../modules/seo/seo.service.js";
 import { addonsAdminRouter, addonsPublicRouter } from "../modules/addons/addons.routes.js";
@@ -93,6 +95,9 @@ export function createApp(): Express {
     origin: isProd ? env.APP_URL : 'http://localhost:5173',
     credentials: true,
   }));
+
+  // Outgoing only. Incoming compressed bodies stay refused, on the next line.
+  app.use(compressResponses);
 
   // Before every parser, core's and any plugin's: no compressed bodies (CVE-2026-111497).
   app.use(rejectEncodedBodies);
@@ -168,14 +173,7 @@ export function createApp(): Express {
   // Public — frontend uses this to decide which plugin JS bundles to activate
   app.get('/api/meta/enabled-plugins', async (_req, res) => {
     try {
-      const plugins = await prisma.installedPlugin.findMany({
-        where:  { status: 'enabled' },
-        select: { id: true, installedVersion: true },
-      });
-      // { id, version } — the frontend cache-busts the web bundle URL by version
-      // so a plugin update is always fetched fresh (injected <script> requests
-      // otherwise hit the browser HTTP cache, serving the previous bundle).
-      res.json(plugins.map((p) => ({ id: p.id, version: p.installedVersion })));
+      res.json(await enabledPluginList());
     } catch {
       res.json([]);
     }
@@ -187,8 +185,7 @@ export function createApp(): Express {
   // their local detection.
   app.get('/api/meta/site-locale', async (_req, res) => {
     try {
-      const row = await prisma.setting.findUnique({ where: { key: 'site.locale' } });
-      res.json({ locale: typeof row?.value === 'string' ? row.value : null });
+      res.json(await siteLocale());
     } catch {
       res.json({ locale: null });
     }
@@ -299,33 +296,7 @@ export function createApp(): Express {
   // Visibility filtering (members/groups) is handled client-side against auth state.
   app.get("/api/nav-items", async (_req, res, next) => {
     try {
-      const items = await prisma.navItem.findMany({
-        where: { isActive: true },
-        orderBy: { position: "asc" },
-        select: {
-          id: true, label: true, url: true, position: true,
-          isActive: true, isSystem: true, openInNewTab: true, visibility: true,
-          placement: true, parentId: true,
-        },
-      });
-      // Hide core section links whose feature flag is off (Home/Articles/Members).
-      const config = await siteService.getConfig();
-      const urlFeature: Record<string, FeatureKey> = {
-        "/": "home", "/articles": "articles", "/members": "members",
-      };
-      const visible = items.filter((i) => {
-        const feature = urlFeature[i.url];
-        return !feature || config.features[feature];
-      });
-      // Links under another (its dropdown) ride on their parent as `children`, in
-      // position order; a child whose parent is hidden or gone is not shown.
-      const top = visible.filter((i) => !i.parentId);
-      const ids = new Set(top.map((i) => i.id));
-      res.json(top.map(({ parentId: _p, ...item }) => ({
-        ...item,
-        children: visible.filter((c) => c.parentId === item.id && ids.has(c.parentId))
-          .map(({ parentId: _c, ...child }) => child),
-      })));
+      res.json(await siteService.getNavItems());
     } catch (err) {
       next(err);
     }

@@ -151,7 +151,7 @@ template allows:
 
 | You registered | The block you get | Placeable on |
 |---|---|---|
-| `registerHeaderWidget` | `slot.headerWidget.<id>` | `chrome.header` |
+| `registerHeaderWidget` | `slot.headerWidget.<id>` | not placed on its own (see below) |
 | `registerLayoutWidget` | `slot.layoutWidget.<id>` | any page template |
 | `registerProfileTab` | `slot.profileTab.<id>` | `profile` |
 
@@ -159,8 +159,12 @@ The mirrored block carries your `pluginId`, so disabling your plugin removes it,
 admin's document keeps the node, since an unknown type is skipped and kept. Enable it
 again and it comes back where they put it.
 
-**Header widget blocks get an Icon field.** The admin can swap your widget's icon from
-the block's settings; your component receives it as `icon`. See
+**Header widgets live in the account menu.** The account menu is one block in the
+Studio: the moderation tool, the bell, your header widgets, the admin link and search are
+its parts, which the admin switches on and off in its settings. Your widget appears under
+"Add-on icons", next to the bell, with no change on your side. A header that already
+placed a `slot.headerWidget.<id>` block on its own keeps rendering it, and that block
+still passes the admin's chosen icon to your component as `icon`. See
 [header widgets](plugin-registries.md#pages-and-header-widgets-slotregistryregisterroute-registerheaderwidget).
 
 **Layout widgets keep their outlet check.** Your component still gets an `outlet` and

@@ -134,6 +134,8 @@
   &--pardoned { border-color: var(--c-success); }
   /* A ban in force is the stronger sanction: red, where an active warning is orange. */
   &--ban#{&}--active { border-color: var(--c-danger); }
+  /* The entry a notification linked to. */
+  &.is-focus { opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 35%, transparent); }
 }
 .std-item__reason { margin: 0 0 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--c-fg); white-space: pre-wrap; }
 .std-item__meta {

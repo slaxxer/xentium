@@ -19,6 +19,7 @@
  * to re-render it, which reads as "the setting did nothing".
  */
 import { useSyncExternalStore } from "react";
+import { takeBootValue } from "./bootData";
 import { DEFAULT_ICON_STYLE, isIconStyle, iconStyleClasses } from "@xentium/contracts";
 import { declareConsent, hasConsent, onConsentChange } from "./consent";
 
@@ -124,6 +125,21 @@ function inject(url: string): void {
   document.head.appendChild(el);
 }
 
+type BootBranding = { iconKitUrl?: string | null; iconStyle?: string | null };
+
+let bootBranding: Promise<unknown> | null = null;
+
+/**
+ * The branding answer this load already fetched, once: the logo and favicon want the
+ * same endpoint moments later. Taken once, so a refresh after an admin's change asks
+ * the server. Null (nothing to reuse) when it failed or has been taken.
+ */
+export function takeBootBranding(): Promise<unknown> | null {
+  const taken = bootBranding;
+  bootBranding = null;
+  return taken;
+}
+
 /**
  * Inject from the last known value, then confirm with the server.
  *
@@ -145,9 +161,16 @@ export function startIconKit(): void {
     }
   } catch { /* private mode, blocked or corrupt storage — the fetch below still runs */ }
 
-  void fetch("/api/appearance/branding", { credentials: "include" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data: { iconKitUrl?: string | null; iconStyle?: string | null } | null) => {
+  const inPage = takeBootValue("branding") as BootBranding | undefined;
+  const branding = inPage
+    ? Promise.resolve(inPage)
+    : fetch("/api/appearance/branding", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() as Promise<BootBranding> : null))
+      .catch(() => null);
+  bootBranding = branding;
+
+  void branding
+    .then((data) => {
       const url   = data?.iconKitUrl ?? null;
       const style = isIconStyle(data?.iconStyle) ? data!.iconStyle : DEFAULT_ICON_STYLE;
       try {

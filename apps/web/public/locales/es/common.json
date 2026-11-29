@@ -168,7 +168,8 @@
     "signInToBypass": "El modo mantenimiento está activo. Inicia sesión para saltarlo.",
     "notAuthorized": "Tu cuenta no puede saltarse el mantenimiento.",
     "email": "Correo electrónico",
-    "emailPlaceholder": "tu@ejemplo.com",
+    "username": "Nombre de usuario",
+    "identifier": "Correo o nombre de usuario",
     "password": "Contraseña",
     "pin": "PIN de acceso",
     "signIn": "Iniciar sesión",
@@ -193,6 +194,17 @@
     },
     "updatesLabel": "Novedades:",
     "staffSignIn": "Acceso del equipo",
+    "linkName": {
+      "link": "Enlace",
+      "discord": "Discord",
+      "x": "X",
+      "github": "GitHub",
+      "mastodon": "Mastodon",
+      "telegram": "Telegram",
+      "youtube": "YouTube",
+      "status": "Página de estado",
+      "email": "Escríbenos"
+    },
     "autoRefreshNote": "Esta página vuelve sola en cuanto terminemos, no hace falta recargar.",
     "code": "Código de autenticación"
   },

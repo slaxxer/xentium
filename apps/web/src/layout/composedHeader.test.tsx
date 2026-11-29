@@ -70,7 +70,10 @@ describe("the composed header", () => {
     const d = doc([header({}, [leaf("l", "logo"), leaf("u", "userMenu")]), navbar([leaf("nl", "navLinks")])]);
     const { container } = draw(d);
     expect(container.querySelector(".pub-nav .pub-nav__logo")).toBeNull();
-    expect(container.querySelector(".pub-nav__carried")).toBeNull();
+    // The phone copy of the menu is always rendered and shown by CSS at ≤860px; on a
+    // wide screen the navbar carries nothing.
+    expect(container.querySelector(".pub-nav__carried:not(.pub-nav__carried--narrow)")).toBeNull();
+    expect(container.querySelector(".pub-nav__carried--narrow [data-xt-carried='userMenu']")).not.toBeNull();
   });
 
   it("puts the account menu straight after the logo when it is set to the left", () => {

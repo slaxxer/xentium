@@ -212,6 +212,9 @@
        draws nothing for this viewer (the shield for a member) leaves an empty wrapper,
        which never earns the piece after it a hairline. */
     > .xt-block > .xt-account { align-items: stretch; gap: 0; padding: 0; }
+    /* Add-on icons come with their own sizes (a store's 40px cart link): centred in
+       the pill, since a fixed height cannot stretch and would sit at the top. */
+    .xt-account > .xt-b--headerWidgets > * { align-self: center; }
     .xt-account > .xt-block > *,
     .xt-account > .pub-nav__user-menu {
       display: inline-flex;
@@ -331,7 +334,28 @@
     &__inner,
     &--center &__inner { grid-template-columns: 1fr; }
     &--center &__brand { grid-column: 1; }
-    &__actions { grid-column: 1; justify-self: stretch; justify-content: flex-end; }
+    /* The pill hugs its icons at the right and never runs past the screen. A phone
+       has room for the icons OR their spacing and your name, not both: the items
+       tighten to 1px either side and the avatar stands for you (its menu still names
+       you). Six icons and the avatar then fit in 390px. */
+    &__actions {
+      grid-column: 1;
+      justify-self: end;
+      justify-content: flex-end;
+      max-width: 100%;
+
+      > .xt-block > *,
+      .xt-account > .xt-block > *,
+      .xt-account > .pub-nav__user-menu { padding: 4px 1px; }
+      .nav-search { padding: 0 1px; }
+      .pub-nav__icon-btn,
+      .nav-search { width: 36px; }
+      .nav-search:focus-within { width: 160px; }
+      .pub-nav__icon-btn--acp > .pub-nav__dot { right: calc(1px + 5px); }
+      // One class more than the masthead's own "show the name" rule further down.
+      .pub-nav__avatar-btn .pub-nav__avatar-name { display: none; }
+      .pub-nav__avatar-btn { gap: 4px; }
+    }
   }
 }
 
@@ -388,6 +412,9 @@
    links after it stay where their own `align` puts them. */
 .pub-nav--account-left .pub-nav__carried { margin-inline-start: 0; }
 .pub-nav__carried-item { display: contents; }
+/* The account menu's stand-in in the editor preview (one sealed block): a row inside
+   the row, so it can be outlined and clicked as one thing. */
+.pub-nav__carried--menu { margin-inline-start: 0; }
 
 /* Fixed looks. `theme` (no class) is the Style Editor's navbar. Declared as the same
    custom properties the strip already reads, so a theme can retune any of them. */
@@ -564,8 +591,19 @@
 }
 .pub-nav__sheet-tool { display: contents; }
 
+/* The masthead's account menu, copied into the bar for small screens (see NavbarBlock). */
+.pub-nav__carried--narrow { display: none; }
+
 @media (max-width: 860px) {
   .pub-nav__burger { display: block; }
+  /* One row: the hamburger on the left, then space, then search and the account menu
+     at the right end. The masthead's pill steps aside for the copy in the bar. */
+  .pub-nav__carried--narrow { display: flex; }
+  .pub-nav__inner:has(> .pub-nav__carried--narrow) > .pub-nav__carried:not(.pub-nav__carried--narrow) { margin-inline-start: 0; }
+  .pub-nav__carried--narrow { margin-inline-start: 0; }
+  body:has(.pub-nav__carried--narrow) .xt-header__actions { display: none; }
+  .pub-nav__inner > .pub-nav__burger { order: -1; }
+  .pub-nav__inner:not(:has(.pub-nav__logo)) > .pub-nav__burger { margin-inline-end: auto; }
   .pub-nav__carried-item[data-xt-carried="search"],
   .pub-nav__carried-item[data-xt-carried="modTool"],
   .pub-nav__carried-item[data-xt-carried="headerWidgets"],

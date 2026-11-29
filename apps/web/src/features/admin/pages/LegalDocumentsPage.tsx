@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAdminGroups } from "../hooks/useAdminGroups";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
@@ -257,11 +258,7 @@ function AcceptanceCard({ doc }: { doc: AdminLegalDocument }) {
   const [asking, setAsking] = useState(false);
   const [everyone, setEveryone] = useState(true);
   const [picked, setPicked] = useState<string[]>([]);
-  const groups = useQuery<{ id: string; name: string }[]>({
-    queryKey: ["acp-groups-list"],
-    queryFn: () => api.get("/admin/groups"),
-    enabled: asking || doc.reacceptGroupIds.length > 0,
-  });
+  const groups = useAdminGroups<{ id: string; name: string }>({ enabled: asking || doc.reacceptGroupIds.length > 0 });
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: QUERY_KEY });
     void qc.invalidateQueries({ queryKey: LEGAL_LINKS_KEY });

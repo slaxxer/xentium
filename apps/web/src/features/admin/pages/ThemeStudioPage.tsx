@@ -16,11 +16,11 @@
  *
  * The theme comes from `?theme=` (set by the Themes page), the mode from `?mode=`.
  */
-import { useEffect, useState } from "react";
-import { Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { faArrowUpFromBracket, faRotateLeft } from "@fortawesome/free-solid-svg-icons";
+import { faArrowLeft, faEllipsis, faRotateLeft } from "@fortawesome/free-solid-svg-icons";
 import type { LayoutSelector } from "@xentium/contracts";
 import { FontAwesomeIcon } from "../../../components/Icon";
 import { api } from "../../../lib/api";
@@ -33,6 +33,7 @@ import { LayoutEditorPage } from "./LayoutEditorPage";
 import { StyleEditorPage, type StyleTab } from "./StyleEditorPage";
 import { STUDIO_MODES, type StudioMode } from "./studioLinks";
 import { useEditingThemeRow } from "./ThemeStyle";
+import { StudioBarContext } from "./studioBar";
 import "./acpSystem.scss";
 import "./ThemeStudioPage.scss";
 import { Button } from "../../../components/AcpControls";
@@ -155,70 +156,129 @@ export function ThemeStudioPage() {
 
   const layouts = status?.layouts.length ?? 0;
   const styles = status?.styleChanges ?? 0;
+  const pendingTotal = layouts + styles + (status?.cssPending ? 1 : 0);
+  const pendingText = status?.pending
+    ? t("studio.pending", {
+        layouts: t("studio.layoutChanges", { count: layouts }),
+        styles: t("studio.styleChanges", { count: styles })
+          + (status.cssPending ? ` · ${t("studio.cssStaged")}` : ""),
+      })
+    : t("studio.upToDate");
+
+  /*
+   * The bar's slots, for the open mode to portal into (studioBar.tsx). Held as STATE
+   * via callback refs, not refs: a portal needs to re-render once its target exists.
+   */
+  const [centerSlot, setCenterSlot] = useState<HTMLElement | null>(null);
+  const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const bar = useMemo(
+    () => ({ center: centerSlot, tools: toolsSlot, menu: menuSlot, closeMenu: () => setMenuOpen(false) }),
+    [centerSlot, toolsSlot, menuSlot],
+  );
+
+  // The menu closes on a click anywhere else and on Escape, like every other menu.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
+  const themeName = isCore ? t("studio.coreName") : editing?.name ?? "";
 
   return (
-    <div className="studio">
-      <div className="pg-head studio__head">
-        <div>
-          <p className="pg-eyebrow">{t("nav.appearance")}</p>
-          <h1 className="pg-title">{t("studio.title")}</h1>
+    <StudioBarContext.Provider value={bar}>
+    {/* FULL SCREEN while open: the Studio is a workspace around a live page, and the
+        ACP's own rail and panel would take the width the page needs. It covers the
+        ACP shell rather than collapsing it, so both ACP chrome layouts behave alike
+        and the admin's own preference is untouched when they leave. */}
+    <div className={`studio studio--${mode}`}>
+      <header className="studio__bar">
+        <Link className="studio__back" to="/admin/themes"
+          title={t("studio.back")} aria-label={t("studio.back")}>
+          <FontAwesomeIcon icon={faArrowLeft} />
+        </Link>
+        <div className="studio__theme">
+          <span>{t("studio.title")}</span>
+          <b>{themeName}</b>
         </div>
+        <span className="studio__divider" aria-hidden="true" />
 
-        <div className="studio__publish">
-          {/* What goes live, in the two halves an admin thinks in. */}
-          <span className={`studio__draft${status?.pending ? " is-pending" : ""}`}>
-            <span className="studio__dot" aria-hidden="true" />
-            {status?.pending
-              ? t("studio.pending", {
-                  layouts: t("studio.layoutChanges", { count: layouts }),
-                  styles: t("studio.styleChanges", { count: styles })
-                    + (status.cssPending ? ` · ${t("studio.cssStaged")}` : ""),
-                })
-              : t("studio.upToDate")}
-          </span>
-          <Button variant="ghost"
-            disabled={resetTheme.isPending}
-            title={t("studio.resetHint")}
-            onClick={() => void confirmResetTheme()}>
-            <FontAwesomeIcon icon={faRotateLeft} />
-            {t("studio.reset")}
+        <nav className="studio__modes" role="tablist" aria-label={t("studio.modes")}>
+          {STUDIO_MODES.map((m) => (
+            <button key={m} type="button" role="tab" aria-selected={mode === m}
+              className={mode === m ? "is-on" : ""} onClick={() => pick(m)}>
+              {t(`studio.mode.${m}`)}
+              {m === "layout" && layouts > 0 && <span className="studio__count">{layouts}</span>}
+              {m === "style" && styles > 0 && <span className="studio__count">{styles}</span>}
+              {m === "css" && status?.cssPending && <span className="studio__count" aria-label={t("studio.cssStaged")}>•</span>}
+            </button>
+          ))}
+        </nav>
+
+        <div className="studio__center" ref={setCenterSlot} />
+        <div className="studio__tools" ref={setToolsSlot} />
+
+        {/* What goes live is said in the tooltip; the badge counts it. */}
+        <Button className="studio__go"
+          disabled={publish.isPending || !status?.pending}
+          title={`${t("studio.publishHint")} ${pendingText}`}
+          onClick={() => publish.mutate()}>
+          {publish.isPending ? t("studio.publishing") : t("studio.publish")}
+          {status?.pending && pendingTotal > 0 && (
+            <span className="studio__go-count">{pendingTotal}</span>
+          )}
+        </Button>
+
+        <div className="studio__menu" ref={menuRef}>
+          <Button variant="ghost" className="studio__menu-btn"
+            aria-haspopup="menu" aria-expanded={menuOpen}
+            title={t("studio.more")} aria-label={t("studio.more")}
+            onClick={() => setMenuOpen((o) => !o)}>
+            <FontAwesomeIcon icon={faEllipsis} />
           </Button>
-          <Button className="studio__go"
-            disabled={publish.isPending || !status?.pending}
-            title={t("studio.publishHint")}
-            onClick={() => publish.mutate()}>
-            <FontAwesomeIcon icon={faArrowUpFromBracket} />
-            {publish.isPending ? t("studio.publishing") : t("studio.publish")}
-          </Button>
+          {menuOpen && (
+            <div className="studio__menu-list" role="menu">
+              {/* The open mode's own items (the Layout editor's draft actions). */}
+              <div className="studio__menu-slot" ref={setMenuSlot} />
+              <button type="button" role="menuitem" className="studio__menu-danger"
+                disabled={resetTheme.isPending}
+                title={t("studio.resetHint")}
+                onClick={() => { setMenuOpen(false); void confirmResetTheme(); }}>
+                <FontAwesomeIcon icon={faRotateLeft} /> {t("studio.reset")}
+              </button>
+            </div>
+          )}
         </div>
-      </div>
-
-      <div className="studio__modes" role="tablist" aria-label={t("studio.modes")}>
-        {STUDIO_MODES.map((m) => (
-          <button key={m} type="button" role="tab" aria-selected={mode === m}
-            className={mode === m ? "is-on" : ""} onClick={() => pick(m)}>
-            {t(`studio.mode.${m}`)}
-            {m === "layout" && layouts > 0 && <span className="studio__count">{layouts}</span>}
-            {m === "style" && styles > 0 && <span className="studio__count">{styles}</span>}
-            {m === "css" && status?.cssPending && <span className="studio__count" aria-label={t("studio.cssStaged")}>•</span>}
-          </button>
-        ))}
-      </div>
+      </header>
 
       {/* Keyed by theme so switching themes remounts both editors; and by the reset
           epoch, so a reset does too. */}
-      <div key={`${key ?? ""}:${epoch}`}>
+      <div className="studio__body" key={`${key ?? ""}:${epoch}`}>
         {(layoutOpened || mode === "layout") && (
-          <div hidden={mode !== "layout"}><LayoutEditorPage /></div>
+          <div className="studio__pane studio__pane--layout" hidden={mode !== "layout"}>
+            <LayoutEditorPage active={mode === "layout"} />
+          </div>
         )}
         {(styleTab || mode !== "layout") && (
           // ONE style editor for the four style modes: they are tabs of the same
           // component, sharing its draft and its preview state.
-          <div hidden={mode === "layout"}>
+          <div className="studio__pane studio__pane--page" hidden={mode === "layout"}>
             <StyleEditorPage tab={mode === "layout" ? styleTab! : STYLE_TAB[mode]} />
           </div>
         )}
       </div>
     </div>
+    </StudioBarContext.Provider>
   );
 }

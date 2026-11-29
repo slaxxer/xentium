@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
   faUserPen, faBan, faTriangleExclamation, faFileLines, faFolderOpen, faGear,
-  faChevronRight, faMagnifyingGlass, faDownload, faRobot,
+  faChevronRight, faMagnifyingGlass, faDownload, faRobot, faUnlock,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "../../../components/Icon";
 import { Username } from "../../../components/Username";
@@ -13,6 +13,9 @@ import { Button } from "../../../components/AcpControls";
 import { Pager } from "../../../components/Pager";
 import { api, apiDownload } from "../../../lib/api";
 import { toast } from "../../../lib/toast";
+import { openDialog } from "../../../lib/dialog";
+import { userCan } from "../../../lib/authStore";
+import { useAuth } from "../../../hooks/useAuth";
 import { apiErrorMessage } from "../../../lib/swal";
 import { timeAgo } from "../../../lib/time";
 import { uiLocale } from "../../../lib/i18n";
@@ -22,7 +25,10 @@ import "./ModLogPage.scss";
 /**
  * ACP · Moderation · Moderation Log: what the team and the automatic checks did.
  *
- * Read-only by design (the log is append-only). Entries read as sentences ("Slaxxer
+ * The log itself is append-only. The one action it offers: a ban entry whose ban still
+ * stands can be lifted from here (by whoever issued it with moderation.ban.manage, or
+ * by anyone holding moderation.ban.lift.others), which
+ * writes its own "ban lifted" entry, so nothing in the log is rewritten. Entries read as sentences ("Slaxxer
  * banned spamhost42"), grouped by day, with a kind per action (the API groups the
  * action keys), filters for kind, period, who did it and a search, and the details
  * one click away. Targets come named from the API: a member, an article, a comment's
@@ -43,6 +49,10 @@ interface Entry {
   meta: unknown;
   actor: { type: "user" | "system"; id: string | null; username: string | null; badgeColor: string | null };
   target: { kind: string; id: string | null; label: string | null; badgeColor?: string | null; href?: string | null; detail?: string | null };
+  /** The ban this entry issued, while it is still active (liftable from here). */
+  activeBanId?: string | null;
+  /** Who that ban is recorded as issued by (a system ban: the oldest admin). */
+  activeBanBy?: string | null;
 }
 interface Page { data: Entry[]; meta: { page: number; totalPages: number; total: number }; counts: Record<"all" | Kind, number> }
 interface Summary { total: number; bans: number; lifted: number; warnings: number; pardoned: number; automatic: number; actors: { id: string; username: string }[] }
@@ -248,6 +258,12 @@ function Stat({ value, label, sub, tone }: { value: number | string | undefined;
 /** One entry: the sentence, its kind, and the details when opened. */
 function Row({ e, open, onToggle }: { e: Entry; open: boolean; onToggle: () => void }) {
   const { t } = useTranslation("acp");
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const [lifting, setLifting] = useState(false);
+  // Your own ban, or anyone's with moderation.ban.lift.others (the server checks both).
+  const canLift = !!e.activeBanId && userCan(user, "moderation.ban.manage")
+    && (e.activeBanBy === user?.id || userCan(user, "moderation.ban.lift.others"));
   const key = e.action.replace(/\./g, "_");
   const label = t(`modLog.actions.${key}`, { defaultValue: e.action.split(".").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ") });
   const verb = t(`modLog.verbs.${key}`, { defaultValue: "" });
@@ -263,6 +279,26 @@ function Row({ e, open, onToggle }: { e: Entry; open: boolean; onToggle: () => v
     ...(e.reason ? [[t("modLog.fact.reason"), e.reason] as [string, string]] : []),
     ...metaFacts(e.meta),
   ];
+
+  async function liftBan() {
+    if (!e.activeBanId) return;
+    const name = e.target.label ?? t("modLog.deletedMember");
+    const ok = await openDialog({
+      kind: "confirm", icon: "question", title: t("users.liftTitle"),
+      body: t("users.liftBody", { name }), confirmText: t("users.liftBan"), cancelText: t("common:actions.cancel"),
+    });
+    if (!ok) return;
+    setLifting(true);
+    try {
+      await api.patch(`/moderation/bans/${e.activeBanId}/lift`);
+      toast.success(t("users.liftDone", { name }));
+      await qc.invalidateQueries({ queryKey: ["acp-modlog"] });
+    } catch (err) {
+      toast.error(apiErrorMessage(err));
+    } finally {
+      setLifting(false);
+    }
+  }
 
   return (
     <div className={`mlp-row${open ? " is-open" : ""}`}>
@@ -284,6 +320,7 @@ function Row({ e, open, onToggle }: { e: Entry; open: boolean; onToggle: () => v
           <span className="mlp-row__meta">
             <span className={`mlp-pill mlp-pill--${e.kind}`}>{t(`modLog.kinds.${e.kind}`)}</span>
             {target.detail && <span className="mlp-muted">{target.detail}</span>}
+            {e.activeBanId && <span className="mlp-pill mlp-pill--ban">{t("modLog.banActive")}</span>}
             {e.reason && <span className="mlp-reason">{e.reason}</span>}
           </span>
         </span>
@@ -306,6 +343,12 @@ function Row({ e, open, onToggle }: { e: Entry; open: boolean; onToggle: () => v
                   ? <Link to={e.target.href}>{t(`modLog.openTarget.${e.target.kind}`, { defaultValue: t("modLog.openTarget.other") })}</Link>
                   : <a href={e.target.href} target="_blank" rel="noreferrer">{t(`modLog.openTarget.${e.target.kind}`, { defaultValue: t("modLog.openTarget.other") })}</a>}
               </dd>
+            </div>
+          )}
+          {canLift && (
+            <div className="mlp-facts__row mlp-facts__row--action">
+              <dt>{t("modLog.fact.undo")}</dt>
+              <dd><Button variant="ghost" icon={faUnlock} disabled={lifting} onClick={liftBan}>{t("users.liftBan")}</Button></dd>
             </div>
           )}
         </dl>

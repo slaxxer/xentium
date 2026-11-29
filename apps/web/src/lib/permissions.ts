@@ -34,6 +34,7 @@ const PERM_META: Record<string, { label: string; domain: string }> = {
   "moderation.warn.expiry.override": { label: "Change how long a warning counts", domain: "Moderation" },
   "moderation.ban.manage":      { label: "Ban and unban members",              domain: "Moderation" },
   "moderation.ban.length.override":  { label: "Change how long a ban lasts",     domain: "Moderation" },
+  "moderation.ban.lift.others":      { label: "Lift bans issued by others or the system", domain: "Moderation" },
   "moderation.log.view":        { label: "View the moderation log",            domain: "Moderation" },
   "moderation.protected":       { label: "Counts as staff (cannot be warned or banned)", domain: "Moderation" },
   "article.hide":               { label: "Hide articles and see hidden ones",  domain: "Moderation" },

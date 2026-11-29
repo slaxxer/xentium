@@ -23,14 +23,13 @@
  * admits the viewer. And it is presentation, not access control — which the hint
  * says out loud, because an admin will otherwise assume the opposite.
  */
-import { useQuery } from "@tanstack/react-query";
+import { useAdminGroups } from "../hooks/useAdminGroups";
 import { useTranslation } from "react-i18next";
 import {
   BLOCK_AUDIENCES,
   type BlockAudience,
   type BlockVisibility,
 } from "@xentium/contracts";
-import { api } from "../../../lib/api";
 
 interface GroupOption { id: string; name: string; key: string }
 
@@ -50,13 +49,7 @@ export function BlockVisibilityFields({
   const { t } = useTranslation("acp");
   const current = value ?? DEFAULT;
 
-  const { data: groups = [] } = useQuery<GroupOption[]>({
-    queryKey: ["acp-groups-list"],
-    queryFn:  () => api.get<GroupOption[]>("/admin/groups"),
-    // Shared with the other ACP surfaces that list groups, so switching blocks
-    // re-uses the cached list rather than refetching per selection.
-    staleTime: 60_000,
-  });
+  const { data: groups = [] } = useAdminGroups<GroupOption>();
 
   const setAudience = (audience: BlockAudience) =>
     onChange(audience === "everyone" ? undefined : { ...current, audience });

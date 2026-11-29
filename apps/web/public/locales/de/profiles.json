@@ -160,6 +160,13 @@
     "bans": "Sperren",
     "staffOnly": "Nur Team",
     "noBans": "Keine Sperren.",
+    "noBansOwn": "Du wurdest noch nie gesperrt.",
+    "issuedAutomatically": "Automatisch verhängt",
+    "banUntil": "Bis {{date}}",
+    "banNoEnd": "Ohne Enddatum",
+    "banEndedOn": "Beendet {{date}}",
+    "banLiftedBy": "Aufgehoben von {{name}} · {{date}}",
+    "banLifted": "Aufgehoben",
     "banPermanentShort": "Dauerhaft",
     "banTemporaryShort": "Befristet",
     "banStatus": {

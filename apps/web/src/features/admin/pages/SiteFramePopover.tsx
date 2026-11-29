@@ -74,12 +74,25 @@ interface Props {
   onLiveChange: (frame: SiteFrame) => void;
   /** The theme being edited — each theme has its own frame. `null` = the live one. */
   themeKey?: string | null;
+  /**
+   * Controlled: whether the panel is open. With it, the popover draws NO trigger of its
+   * own — Theme Studio opens it from its "⋯" menu — and stays mounted while closed,
+   * because the working frame it holds is what the preview is drawn with.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
-export function SiteFramePopover({ pageKey, onLiveChange, themeKey = null }: Props) {
+export function SiteFramePopover({ pageKey, onLiveChange, themeKey = null, open: openProp, onOpenChange }: Props) {
   const { t } = useTranslation("acp");
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const controlled = openProp !== undefined;
+  const [openOwn, setOpenOwn] = useState(false);
+  const open = controlled ? openProp : openOwn;
+  const setOpen = (next: boolean | ((o: boolean) => boolean)) => {
+    const value = typeof next === "function" ? next(open) : next;
+    if (controlled) onOpenChange?.(value); else setOpenOwn(value);
+  };
   const rootRef = useRef<HTMLDivElement>(null);
   const versionRef = useRef<string | null>(null);
 
@@ -220,8 +233,8 @@ export function SiteFramePopover({ pageKey, onLiveChange, themeKey = null }: Pro
   const themeName = query.data?.themeName ?? null;
 
   return (
-    <div className="lay-frame" ref={rootRef}>
-      <button type="button"
+    <div className={`lay-frame${controlled ? " lay-frame--bare" : ""}`} ref={rootRef}>
+      {!controlled && <button type="button"
         className={`lay-frame__trigger${open ? " is-open" : ""}`}
         aria-haspopup="dialog" aria-expanded={open}
         onClick={() => setOpen((o) => !o)}>
@@ -233,7 +246,7 @@ export function SiteFramePopover({ pageKey, onLiveChange, themeKey = null }: Pro
             : modeLabel(effective)}
         </span>
         <FontAwesomeIcon icon={faChevronDown} className="lay-frame__caret" />
-      </button>
+      </button>}
 
       {open && (
         <div className="lay-frame__panel" role="dialog" aria-label={t("layoutEditor.frame.title")}>

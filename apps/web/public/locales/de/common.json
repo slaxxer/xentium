@@ -163,7 +163,8 @@
     "signInToBypass": "Der Wartungsmodus ist aktiv. Melde dich an, um ihn zu umgehen.",
     "notAuthorized": "Dein Konto darf die Wartung nicht umgehen.",
     "email": "E-Mail",
-    "emailPlaceholder": "du@beispiel.de",
+    "username": "Benutzername",
+    "identifier": "E-Mail oder Benutzername",
     "password": "Passwort",
     "pin": "Anmelde-PIN",
     "signIn": "Anmelden",
@@ -188,6 +189,17 @@
     },
     "updatesLabel": "Neuigkeiten:",
     "staffSignIn": "Team-Anmeldung",
+    "linkName": {
+      "link": "Link",
+      "discord": "Discord",
+      "x": "X",
+      "github": "GitHub",
+      "mastodon": "Mastodon",
+      "telegram": "Telegram",
+      "youtube": "YouTube",
+      "status": "Statusseite",
+      "email": "E-Mail an uns"
+    },
     "autoRefreshNote": "Diese Seite lädt sich von selbst neu, sobald wir fertig sind. Du musst nichts tun.",
     "code": "Authenticator-Code"
   },

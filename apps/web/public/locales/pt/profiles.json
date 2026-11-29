@@ -160,6 +160,13 @@
     "bans": "Banimentos",
     "staffOnly": "Só equipe",
     "noBans": "Nenhum banimento.",
+    "noBansOwn": "Nunca foste banido.",
+    "issuedAutomatically": "Aplicado automaticamente",
+    "banUntil": "Até {{date}}",
+    "banNoEnd": "Sem data de fim",
+    "banEndedOn": "Terminou a {{date}}",
+    "banLiftedBy": "Removido por {{name}} · {{date}}",
+    "banLifted": "Removido",
     "banPermanentShort": "Permanente",
     "banTemporaryShort": "Temporário",
     "banStatus": {
