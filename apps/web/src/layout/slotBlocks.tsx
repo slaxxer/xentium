@@ -91,6 +91,9 @@ export function registerSlotBlocks(): void {
         category: "plugin",
         // A header widget is chrome; it has no page context to read.
         allowedTemplates: ["chrome.header"],
+        // Drawn by the account menu's "Plugin icons" part. Not placed on its own any
+        // more; a stored header that places one keeps rendering it.
+        retired: true,
       },
       // Members only, wherever the admin placed it (see MemberWidget).
       component: ({ props }) => <MemberWidget><Widget icon={(props as { icon?: string }).icon} /></MemberWidget>,

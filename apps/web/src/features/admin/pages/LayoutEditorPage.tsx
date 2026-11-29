@@ -22,10 +22,10 @@ import { useTranslation } from "react-i18next";
 import { FontAwesomeIcon } from "../../../components/Icon";
 import {
   faPlus, faRotateLeft, faRotateRight, faXmark,
-  faDesktop, faTabletScreenButton, faMobileScreenButton, faEye, faUsers, faCube, faPalette, faCircleQuestion, faArrowUp, faArrowDown, faUpDownLeftRight,
-  faCheck, faSpinner, faEllipsis,
+  faDesktop, faTabletScreenButton, faMobileScreenButton, faCircleQuestion, faUpDownLeftRight,
+  faCheck, faSpinner, faEllipsis, faLayerGroup, faMagnifyingGlass, faWindowRestore,
   faChevronDown, faFileLines, faWindowMaximize, faArrowUpRightFromSquare,
-  faClone, faTrash, faIcons, faCodeCompare,
+  faIcons, faCodeCompare,
 } from "@fortawesome/free-solid-svg-icons";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { z } from "zod";
@@ -103,7 +103,9 @@ import { BlockBackgroundFields, BACKGROUND_PROPS } from "./BlockBackground";
 import { BlockEdgeArtFields } from "./BlockEdgeArt";
 import { edgeExtensions } from "../../../layout/edgeRegistry";
 import { CHROME_SETTINGS } from "./ChromeSettings";
-import { ThemeStyleFields, effectiveGlobal, themeDraftCss, useThemeTokenPatch, useThemeTokens } from "./ThemeStyle";
+import { effectiveGlobal, themeDraftCss, useThemeTokenPatch, useThemeTokens } from "./ThemeStyle";
+import { StudioBarPortal, useStudioBar } from "./studioBar";
+import { settleAccountMenu } from "../../../layout/accountMenuPlacement";
 import { blockPanelsFor } from "../../../layout/blockPanelRegistry";
 import { InspectorFold } from "./InspectorFold";
 import { SectionColumnsPicker, SectionPresets } from "./SectionPresets";
@@ -286,14 +288,16 @@ function clipsOutside(frame: HTMLIFrameElement | null, id: string): boolean {
   }
 }
 
-export function LayoutEditorPage() {
-  // Only Theme Studio renders it: the Studio owns the page header and the one Publish
-  // for layouts and styles together.
+export function LayoutEditorPage({ active = true }: { active?: boolean }) {
+  // Only Theme Studio renders it: the Studio owns the top bar and the one Publish for
+  // layouts and styles together. `active` = the Layout mode is the one on screen; the
+  // editor stays mounted (hidden) in the others, and only the active mode may put its
+  // controls into the Studio's bar.
   const { key } = useEditingTheme();
-  return <LayoutEditorInner key={key ?? ""} themeKey={key} />;
+  return <LayoutEditorInner key={key ?? ""} themeKey={key} active={active} />;
 }
 
-function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
+function LayoutEditorInner({ themeKey, active }: { themeKey: string | null; active: boolean }) {
   const { t, i18n } = useTranslation("acp");
   const qc = useQueryClient();
 
@@ -328,6 +332,8 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
   const variant = DEFAULT_VARIANT;
   const [doc, setDoc] = useState<LayoutDocument | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** Bumped by every click-to-select from the page (see the highlight effect). */
+  const [selectEpoch, setSelectEpoch] = useState(0);
   const [dirty, setDirty] = useState(false);
   /**
    * The second editing axis: WHOSE arrangement is being worked on.
@@ -393,9 +399,6 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
    * highlight in the tree and the frame in the preview are worth keeping while you
    * look at what you just changed. `reopen` is how it comes back.
    */
-  /** The draft-actions menu, and the click-away target that closes it. */
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   /**
    * Whether this session has actually stored something.
@@ -422,7 +425,30 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
    * tree: still needed for what the canvas cannot show (a spacer, a block hidden from
    * the audience in view, a disabled plugin's block) and for keyboard users.
    */
-  const [railTabChosen, setRailTab] = useState<"blocks" | "layers">("blocks");
+  /**
+   * The two floating tools (1b, "canvas first"): ADD (ready-made sections and blocks)
+   * and OUTLINE (the whole tree — for what the canvas cannot show, a spacer, a block
+   * hidden from the audience in view, a disabled plugin's block, and the keyboard).
+   * One at a time: both open in the same place beside the tool strip.
+   */
+  const [addOpen, setAddOpenRaw] = useState(false);
+  const [outlineOpen, setOutlineOpenRaw] = useState(false);
+  const setAddOpen = (open: boolean) => { setAddOpenRaw(open); if (open) setOutlineOpenRaw(false); };
+  const setOutlineOpen = (open: boolean) => { setOutlineOpenRaw(open); if (open) setAddOpenRaw(false); };
+  /** The Add popover's one search field: it filters the sections AND the blocks. */
+  const [addQuery, setAddQuery] = useState("");
+  /** The Site layout panel, opened from the Studio's "⋯" menu. */
+  const [frameOpen, setFrameOpen] = useState(false);
+  /** The dock's "⋯": the Advanced-only view extras. */
+  const [dockMenuOpen, setDockMenuOpen] = useState(false);
+  const dockMenuRef = useRef<HTMLDivElement>(null);
+  /** Read by the once-registered Escape handler: an open popover closes before the
+   *  selection is cleared. */
+  const popoverOpenRef = useRef(false);
+  popoverOpenRef.current = addOpen || outlineOpen || frameOpen || dockMenuOpen;
+  const closePopovers = () => {
+    setAddOpenRaw(false); setOutlineOpenRaw(false); setFrameOpen(false); setDockMenuOpen(false);
+  };
   /**
    * Simple (the default) or Advanced, remembered per admin on the server. Simple
    * hides what a first visit does not need — the Layers tree, icon mode, the
@@ -431,7 +457,6 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
    */
   const advancedFlag = useUiFlag("layout:advanced");
   const advanced = advancedFlag.on === true;
-  const railTab = railTabChosen;
 
   /**
    * The first-visit tour. Opens by itself once per admin, the first time the editor
@@ -469,42 +494,56 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
   }, []);
 
   /**
-   * How wide to draw the frame.
+   * Where the page sits in the workspace, and how big (1b, "canvas first").
    *
-   * `fill` resolves to the measured canvas, so the page is drawn at exactly the width
-   * there is room for — no dead band, no scaling, nothing to reconcile. The 1280 is
-   * only for the first paint, before the ResizeObserver has measured anything.
+   * The workspace is the whole area under the Studio's bar; the tool strip floats at
+   * its left and the inspector at its right. The page gets the width between them —
+   * the SAME width whether or not something is selected, so the Fit scale never
+   * changes on a click. With nothing selected the page is centred; a selection slides
+   * it left (animated), so the inspector never covers it.
+   *
+   * ⚠ Below 1000px the inspector is a bottom sheet instead, so the page keeps the
+   * width beside the tool strip.
+   */
+  const WIDE = stage.w >= 1000;
+  const RESERVE_LEFT = WIDE ? 112 : 72;   // tool strip (16 + 48) and a gap
+  const RESERVE_RIGHT = WIDE ? 392 : 16;  // inspector (320 + 16) and a gap
+  const area = stage.w > 0 ? Math.max(280, stage.w - RESERVE_LEFT - RESERVE_RIGHT) : 936;
+
+  /**
+   * How wide to draw the frame. Desktop fills the area, but never narrower than
+   * DESKTOP_MIN — below that the page is drawn at it and scaled, which keeps the layout
+   * a desktop visitor gets.
    */
   const configuredWidth = DEVICES[device].width;
-  const deviceWidth = configuredWidth === "fill"
-    ? Math.max(stage.w > 0 ? stage.w : 1280, DESKTOP_MIN)
-    : configuredWidth;
+  const deviceWidth = configuredWidth === "fill" ? Math.max(area, DESKTOP_MIN) : configuredWidth;
   /**
-   * How much room the frame wants, against how much the pane has.
-   *
    * Fit never magnifies: a phone frame blown up to fill a wide pane is a lie about
-   * how big the text is. It only ever shrinks a frame that would not otherwise fit —
-   * which, at desktop width in a narrow window, is the whole reason it exists.
+   * how big the text is. It only ever shrinks a frame that would not otherwise fit.
    */
-  const neededWidth = deviceWidth;
-  const scale = zoom === "fit" && stage.w > 0 ? Math.min(1, stage.w / neededWidth) : 1;
-  /** Whether the frame wants more room than the pane has — what makes Fit meaningful. */
-  const oversized = stage.w > 0 && neededWidth > stage.w;
-
+  const scale = zoom === "fit" ? Math.min(1, area / deviceWidth) : 1;
+  /** Whether the frame wants more room than the area has — what makes Fit meaningful. */
+  const oversized = stage.w > 0 && deviceWidth > area;
 
   /**
    * The frame's own height, and the box that holds it.
    *
    * ⚠ A transform does not change LAYOUT size: a scaled frame still occupies its full
-   * width and height in the stage, which left a band of dead space below and beside
-   * what was actually drawn. The wrapper is sized to what is DRAWN and clips; the
-   * frame inside keeps the device's real dimensions, which is what its media queries
-   * read.
+   * width and height, which left a band of dead space below and beside what was
+   * actually drawn. The wrapper is sized to what is DRAWN and clips; the frame inside
+   * keeps the device's real dimensions, which is what its media queries read.
    */
-  const frameHeight = stage.h > 0 ? Math.round(stage.h / scale) : 560;
+  // The stage's content box: its padding (28 top, 96 bottom for the dock) is already
+  // outside what the ResizeObserver reports.
+  const boxHeight = stage.h > 0 ? Math.max(320, stage.h) : 560;
+  const frameHeight = Math.round(boxHeight / scale);
+  const drawnWidth = Math.round(deviceWidth * scale);
+  const centredLeft = Math.round((stage.w - drawnWidth) / 2);
+  const shiftedLeft = Math.round(RESERVE_LEFT + Math.max(0, (area - drawnWidth) / 2));
   const frameBox = {
-    width:  Math.round(deviceWidth * scale),
-    height: Math.round(frameHeight * scale),
+    width:  drawnWidth,
+    height: boxHeight,
+    marginLeft: Math.max(16, WIDE && !selectedId ? centredLeft : Math.min(centredLeft, shiftedLeft)),
   };
   const frameStyle = {
     width:  deviceWidth,
@@ -708,6 +747,10 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
           setTemplateKey(msg.templateKey as TemplateKey);
         }
         setSelectedId(msg.id);
+        // Always answered with a highlight, even when the selection ends up where it
+        // was: the page already drew this block as selected, and an unanswered click
+        // left its toolbar on screen with no settings beside it.
+        setSelectEpoch((n) => n + 1);
       }
 
       /**
@@ -780,7 +823,9 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
         const at = latest.current.placeAt({
           region: msg.region, parentId: msg.parentId ?? null, index: msg.index,
         }, msg.beforeId, msg.afterId);
-        latest.current.applyTree((r) => moveBlock(r, msg.id!, at));
+        // The account menu is drawn where it is stored: moving it into the masthead
+        // or the navbar settles that band's switches (accountMenuPlacement.ts).
+        latest.current.applyTree((r) => settleAccountMenu(moveBlock(r, msg.id!, at), msg.id!));
         setSelectedId(msg.id);
       }
 
@@ -846,6 +891,13 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
           dropHere:  t("layoutEditor.sections.dropHere"),
           empty:     t("layoutEditor.sections.emptyHere"),
         },
+        // The page's areas, outlined and named on the canvas.
+        zones: {
+          header: t("layoutEditor.zones.header"),
+          navbar: t("layoutEditor.zones.navbar"),
+          body:   t("layoutEditor.zones.body"),
+          footer: t("layoutEditor.zones.footer"),
+        },
       },
       window.location.origin,
     );
@@ -882,9 +934,11 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
 
   /** Which half of the inspector is showing. Kept across selections: someone tuning
    *  the theme's look clicks from block to block to see it on each. */
-  const [inspectorTab, setInspectorTab] = useState<"block" | "theme">("block");
-  // Picking an icon in the preview opens its picker, which lives on the Block tab.
-  useEffect(() => { if (iconPick) setInspectorTab("block"); }, [iconPick]);
+  const [inspectorTab, setInspectorTab] = useState<"content" | "look" | "visibility">("content");
+  // A new selection starts on its content.
+  useEffect(() => { setInspectorTab("content"); }, [selectedId]);
+  // Picking an icon in the preview opens its picker, which lives on the Content tab.
+  useEffect(() => { if (iconPick) setInspectorTab("content"); }, [iconPick]);
 
   /**
    * The working site frame, from the Site layout popover. Pushed like the document:
@@ -970,7 +1024,7 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
       },
       window.location.origin,
     );
-  }, [selectedId, templateKey, doc]);
+  }, [selectedId, templateKey, doc, selectEpoch]);
 
   /**
    * The marked spot, drawn on the page as a pulsing line. Described by its
@@ -1319,10 +1373,11 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
     placeAt: (at: DropAt, beforeId?: string | null, afterId?: string | null) => DropAt;
     insertPreset: (preset: SectionPreset, at: DropAt) => void;
     inlineEdit: (id: string, prop: string, value: string) => void;
+    closePopovers: () => void;
   }>({
     applyTree, undo: undoEdit, redo: redoEdit, browse, duplicate: () => {}, remove: () => {}, removable: () => false,
     insertAt: () => {}, markAfter: () => {}, markEnd: () => {}, nudge: () => {},
-    placeAt: (at) => at, insertPreset: () => {}, inlineEdit: () => {},
+    placeAt: (at) => at, insertPreset: () => {}, inlineEdit: () => {}, closePopovers: () => {},
   });
 
   /**
@@ -1364,24 +1419,25 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
    * edit in progress, and Delete there deletes a character. Same rule as the undo
    * chord, for the same reason.
    */
-  /** A menu closes on a click anywhere else, and on Escape — like every other menu. */
+  /** The dock's menu closes on a click anywhere else, like every other menu. */
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!dockMenuOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+      if (!dockMenuRef.current?.contains(e.target as Node)) setDockMenuOpen(false);
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [menuOpen]);
+  }, [dockMenuOpen]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       const typing = !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
       if (e.key === "Escape") {
-        setMenuOpen(false);
         setMoveOpen(false);
         setInsertTarget(null);
+        // An open popover closes first; the next Escape clears the selection.
+        if (popoverOpenRef.current) { latest.current.closePopovers(); return; }
         if (!typing) setSelectedId(null);
         return;
       }
@@ -1471,7 +1527,7 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
     const at = findNode(docRef.current?.regions ?? {}, id);
     if (!at) return;
     setInsertTarget({ region: at.region, parentId: at.parentId, index: at.index + 1 });
-    setRailTab("blocks");
+    setAddOpen(true);
   };
 
   /** An empty region clicked on the page: mark its end and open the library. */
@@ -1479,7 +1535,7 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
     const list = docRef.current?.regions[region] ?? [];
     setActiveRegion(region);
     setInsertTarget({ region, parentId: null, index: list.length });
-    setRailTab("blocks");
+    setAddOpen(true);
   };
 
   /** Tell the page which library block is being dragged, so it can aim the drop. */
@@ -1676,6 +1732,7 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
     markAfter, markEnd, nudge, placeAt,
     insertPreset: (preset, at) => { insertPreset(preset, at); },
     inlineEdit,
+    closePopovers,
     removable: (id) => {
       const at = findNode(docRef.current?.regions ?? {}, id);
       return !!at && !required.has(at.node.type);
@@ -2027,275 +2084,260 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
     // The theme being edited, so the preview renders ITS draft and stylesheet.
     + (themeKey ? `&${PREVIEW_THEME_PARAM}=${encodeURIComponent(themeKey)}` : "");
 
+  const studioBar = useStudioBar();
+  const closeStudioMenu = () => studioBar?.closeMenu();
+  const docLabel = templatesQuery.data?.find((x) => x.key === templateKey)?.label
+    ?? t(`layoutEditor.template.${templateKey}`, { defaultValue: templateKey });
+
+  /** Where the selected block sits: its area, its parents, and its place in its list. */
+  const selectedPath = selected && doc ? ancestorsOf(doc.regions, selected.node.id) : [];
+
+  /** A click on the canvas around the page (never inside it — that is the iframe's). */
+  const clickCanvas = (e: React.MouseEvent) => {
+    if (e.target !== e.currentTarget) return;
+    closePopovers();
+    setSelectedId(null);
+  };
+
   return (
     <div className="lay">
-      {/* Toolbar */}
-      <div className="lay__bar">
-        {/* THE DOCUMENT, named with the route it draws.
-            ⚠ Still a native `<select>`, laid transparently over the chip that shows
-            the current one. The chip can say two lines and carry the template's icon,
-            which a select's own rendering cannot — but a custom listbox would have to
-            re-earn type-ahead, arrow keys, the mobile picker and the screen-reader
-            behaviour that come free here, and this control is how every other document
-            is reached. The visible layer is a label; the select is the control. */}
-        <div className="lay__doc">
-          <span className="lay__doc-icon" aria-hidden="true">
-            <FontAwesomeIcon icon={isChromeTemplate(templateKey) ? faWindowMaximize : faFileLines} />
-          </span>
-          <span className="lay__doc-text">
-            <b>
-              {templatesQuery.data?.find((x) => x.key === templateKey)?.label
-                ?? t(`layoutEditor.template.${templateKey}`, { defaultValue: templateKey })}
-              {pending.some((p) => p.templateKey === templateKey) && (
-                <span className="lay__doc-dot" title={t("layoutEditor.aheadOfLive")} />
-              )}
-            </b>
+      {/* ── In the Studio's bar ─────────────────────────────────────────────── */}
+      {active && (
+        <StudioBarPortal slot="center">
+          {/* THE DOCUMENT, named with the route it draws.
+              ⚠ Still a native `<select>`, laid transparently over the chip that shows
+              the current one. The chip can carry the template's icon, which a select's
+              own rendering cannot — but a custom listbox would have to re-earn
+              type-ahead, arrow keys, the mobile picker and the screen-reader behaviour
+              that come free here. The visible layer is a label; the select is the
+              control. */}
+          <div className="lay__doc">
+            <span className="lay__doc-icon" aria-hidden="true">
+              <FontAwesomeIcon icon={isChromeTemplate(templateKey) ? faWindowMaximize : faFileLines} />
+            </span>
+            <b className="lay__doc-name">{docLabel}</b>
+            {pending.some((p) => p.templateKey === templateKey) && (
+              <span className="lay__doc-dot" title={t("layoutEditor.aheadOfLive")} />
+            )}
             <code>{previewRoute}</code>
+            <FontAwesomeIcon icon={faChevronDown} className="lay__doc-caret" aria-hidden="true" />
+            <select
+              className="lay__template"
+              aria-label={t("layoutEditor.documentLabel")}
+              value={templateKey}
+              onChange={(e) => setTemplateKey(e.target.value as TemplateKey)}
+            >
+              {/* Three groups, because the list mixes three kinds of thing: chrome
+                  renders on EVERY page, core pages are one route each, and a plugin's
+                  pages exist only while that plugin is enabled. Driven by the SERVER's
+                  catalogue: a plugin's templates are exactly the ones that come and go. */}
+              <optgroup label={t("layoutEditor.group.pages")}>
+                {corePageTemplates.map(({ key }) => (
+                  <option key={key} value={key}>
+                    {t(`layoutEditor.template.${key}`)}{pending.some((p) => p.templateKey === key) ? " ●" : ""}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label={t("layoutEditor.group.site")}>
+                {coreChromeTemplates.map(({ key }) => (
+                  <option key={key} value={key}>
+                    {t(`layoutEditor.template.${key}`)}{pending.some((p) => p.templateKey === key) ? " ●" : ""}
+                  </option>
+                ))}
+              </optgroup>
+              {pluginTemplates.length > 0 && (
+                <optgroup label={t("layoutEditor.group.plugins")}>
+                  {pluginTemplates.map(({ key, label }) => (
+                    <option key={key} value={key}>
+                      {/* The plugin's own label, untranslated — core has no bundle for a
+                          third party's strings. */}
+                      {label || key}{pending.some((p) => p.templateKey === key) ? " ●" : ""}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+        </StudioBarPortal>
+      )}
+
+      {active && (
+        <StudioBarPortal slot="tools">
+          {/* Undo/redo. Icon-only with the shortcut in the tooltip — the keyboard is how
+              these are used, but a control an admin can see is how they find out the
+              keyboard works at all. */}
+          <div className="lay__history">
+            <button type="button" className="lay__iconbtn" disabled={!history.canUndo}
+              onClick={undoEdit} title={`${t("layoutEditor.undo")} (Ctrl+Z)`}
+              aria-label={t("layoutEditor.undo")}>
+              <FontAwesomeIcon icon={faRotateLeft} />
+            </button>
+            <button type="button" className="lay__iconbtn" disabled={!history.canRedo}
+              onClick={redoEdit} title={`${t("layoutEditor.redo")} (Ctrl+Shift+Z)`}
+              aria-label={t("layoutEditor.redo")}>
+              <FontAwesomeIcon icon={faRotateRight} />
+            </button>
+          </div>
+          {/* Whether what was just done is STORED — one quiet line. Whether it is LIVE
+              is Publish's badge. ⚠ "Draft saved" appears only once a save has actually
+              happened: claiming one on a page that just loaded would be a claim about
+              an event that never occurred. */}
+          <span className="lay__saved" role="status">
+            {save.isPending ? (
+              <><FontAwesomeIcon icon={faSpinner} spin /> {t("layoutEditor.saving")}</>
+            ) : dirty ? (
+              t("layoutEditor.unsaved")
+            ) : savedOnce ? (
+              <><FontAwesomeIcon icon={faCheck} className="lay__saved-ok" /> {t("layoutEditor.draftSaved")}</>
+            ) : null}
           </span>
-          <FontAwesomeIcon icon={faChevronDown} className="lay__doc-caret" aria-hidden="true" />
-        <select
-          className="lay__template"
-          aria-label={t("layoutEditor.documentLabel")}
-          value={templateKey}
-          onChange={(e) => setTemplateKey(e.target.value as TemplateKey)}
-        >
-          {/* Three groups, because the list mixes three kinds of thing: chrome renders
-              on EVERY page, core pages are one route each, and a plugin's pages exist
-              only while that plugin is enabled. Flat, they read alike.
+        </StudioBarPortal>
+      )}
 
-              Driven by the SERVER's catalogue, not a constant: a plugin's templates are
-              exactly the ones that come and go, so a hardcoded list could only ever
-              offer core's. */}
-          <optgroup label={t("layoutEditor.group.pages")}>
-            {corePageTemplates.map(({ key }) => (
-              <option key={key} value={key}>
-                {t(`layoutEditor.template.${key}`)}{pending.some((p) => p.templateKey === key) ? " ●" : ""}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label={t("layoutEditor.group.site")}>
-            {coreChromeTemplates.map(({ key }) => (
-              <option key={key} value={key}>
-                {t(`layoutEditor.template.${key}`)}{pending.some((p) => p.templateKey === key) ? " ●" : ""}
-              </option>
-            ))}
-          </optgroup>
-          {pluginTemplates.length > 0 && (
-            <optgroup label={t("layoutEditor.group.plugins")}>
-              {pluginTemplates.map(({ key, label }) => (
-                <option key={key} value={key}>
-                  {/* The plugin's own label, untranslated — core has no bundle for a
-                      third party's strings. The key is the fallback so a plugin that
-                      forgot one still produces a selectable row. */}
-                  {label || key}{pending.some((p) => p.templateKey === key) ? " ●" : ""}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-        </div>
-
-
-        {/* The audience axis moved onto the CANVAS toolbar: it says who the page is
-            drawn for, which is a property of what you are looking at rather than of
-            the document you are editing. It still filters the tree — both ask
-            `audienceInView`, so the two panes can never disagree. */}
-
-        {/* Undo/redo. Icon-only with the shortcut in the tooltip — the keyboard is
-            how these are actually used, but a control an admin can see is how they
-            find out the keyboard works at all. */}
-        <div className="lay__history">
-          <Button variant="ghost" disabled={!history.canUndo}
-            onClick={undoEdit} title={`${t("layoutEditor.undo")} (Ctrl+Z)`}
-            aria-label={t("layoutEditor.undo")}>
-            <FontAwesomeIcon icon={faRotateLeft} />
-          </Button>
-          <Button variant="ghost" disabled={!history.canRedo}
-            onClick={redoEdit} title={`${t("layoutEditor.redo")} (Ctrl+Shift+Z)`}
-            aria-label={t("layoutEditor.redo")}>
-            <FontAwesomeIcon icon={faRotateRight} />
-          </Button>
-        </div>
-
-        {/* TWO pills, because they answer two different questions and an admin who
-            confuses them publishes by accident. The first is about the DRAFT — has
-            what I just typed been stored. The second is about the LIVE SITE — does
-            what visitors see differ from what I am editing. A draft can be perfectly
-            saved and still not be live, which is the normal state of this editor and
-            the one the old single line could not express.
-            ⚠ The saved pill appears only once a save has actually happened in this
-            session. Showing "Autosaved" on a page that has just loaded and stored
-            nothing would be a claim about an event that never occurred. */}
-        <span className="lay__pills">
-          {save.isPending ? (
-            <span className="lay__pill">
-              <FontAwesomeIcon icon={faSpinner} spin /> {t("layoutEditor.saving")}
-            </span>
-          ) : dirty ? (
-            <span className="lay__pill">{t("layoutEditor.unsaved")}</span>
-          ) : savedOnce ? (
-            <span className="lay__pill lay__pill--ok">
-              <FontAwesomeIcon icon={faCheck} /> {t("layoutEditor.autosaved")}
-            </span>
-          ) : null}
-
-        </span>
-
-        {/* What publishing would change, and the switch that marks it on the page. */}
-        {changes && (
-          <button type="button" className={`lay__changes${showChanges ? " is-on" : ""}`}
-            aria-pressed={showChanges} disabled={changeCount === 0}
-            onClick={() => setShowChanges((v) => !v)}>
-            <FontAwesomeIcon icon={faCodeCompare} />
-            {changeCount === 0
-              ? t("layoutEditor.sections.noChanges")
-              : showChanges
-                ? t("layoutEditor.sections.hideChanges")
-                : t("layoutEditor.sections.changes", { count: changeCount })}
+      {active && (
+        <StudioBarPortal slot="menu">
+          <button type="button" role="menuitem"
+            onClick={() => { closeStudioMenu(); closePopovers(); setFrameOpen(true); }}>
+            <FontAwesomeIcon icon={faWindowRestore} /> {t("layoutEditor.frame.title")}
           </button>
+          <button type="button" role="menuitem"
+            onClick={() => { closeStudioMenu(); setTourOpen(true); }}>
+            <FontAwesomeIcon icon={faCircleQuestion} /> {t("layoutEditor.tour.replay")}
+          </button>
+          <div className="lay__menu-mode" role="group" aria-label={t("layoutEditor.mode.label")}>
+            <span>{t("layoutEditor.mode.label")}</span>
+            <div className="lay__seg">
+              <button type="button" className={!advanced ? "is-on" : ""} aria-pressed={!advanced}
+                title={t("layoutEditor.mode.simpleHint")} onClick={() => advancedFlag.set(false)}>
+                {t("layoutEditor.mode.simple")}
+              </button>
+              <button type="button" className={advanced ? "is-on" : ""} aria-pressed={advanced}
+                title={t("layoutEditor.mode.advancedHint")} onClick={() => advancedFlag.set(true)}>
+                {t("layoutEditor.mode.advanced")}
+              </button>
+            </div>
+          </div>
+          <hr className="lay__menu-sep" />
+          {/* THROWING WORK AWAY. Each still confirms. Revert only when the installed
+              theme actually ships this template — an item that 404s is worse than none. */}
+          {templateInfo?.hasTheme && !variant && (
+            <button type="button" role="menuitem"
+              disabled={revertTheme.isPending}
+              onClick={() => { closeStudioMenu(); void confirmRevertTheme(); }}>
+              <FontAwesomeIcon icon={faRotateLeft} /> {t("layoutEditor.revertTheme")}
+            </button>
+          )}
+          <button type="button" role="menuitem"
+            disabled={discard.isPending || !hasDraft}
+            onClick={() => { closeStudioMenu(); void confirmDiscard(); }}>
+            <FontAwesomeIcon icon={faXmark} /> {t("layoutEditor.discard")}
+          </button>
+          <button type="button" role="menuitem" className="studio__menu-danger"
+            onClick={() => { closeStudioMenu(); void confirmReset(); }}>
+            <FontAwesomeIcon icon={faRotateLeft} /> {t("layoutEditor.resetPage")}
+          </button>
+        </StudioBarPortal>
+      )}
+
+      {/* ── The workspace ───────────────────────────────────────────────────── */}
+      <div className="lay__work">
+        {/* The real route, so blocks receive real context. An iframe keeps ACP chrome
+            CSS from bleeding into the site preview. Hover, click-select, the block's
+            own toolbar and drag inside it are wired by previewBridge over postMessage. */}
+        <div ref={stageRef} className="lay__stage" onClick={clickCanvas}>
+          <div className="lay__frame" style={frameBox}>
+            <iframe
+              ref={previewRef}
+              src={previewSrc}
+              title={t("layoutEditor.preview")}
+              style={frameStyle}
+              // A reload throws away the iframe's module state, so the working
+              // document, the chosen audience and the pending tokens all have to be
+              // re-sent — otherwise a reload silently drops unsaved edits from view.
+              onLoad={() => pushTo(previewRef.current?.contentWindow, audience)}
+            />
+          </div>
+        </div>
+
+        {/* A refused save. Deliberately a BANNER and not a toast: autosave is suspended
+            until this is answered, so it has to stay on screen until it is. */}
+        {conflict && (
+          <div className="lay__conflict" role="alert">
+            <div>
+              <strong>{t("layoutEditor.conflictTitle")}</strong>
+              <p>{t("layoutEditor.conflictBody")}</p>
+            </div>
+            <div className="lay__conflict-actions">
+              <Button variant="ghost" onClick={takeTheirs}>
+                {t("layoutEditor.conflictReload")}
+              </Button>
+              <Button onClick={takeMine}>
+                {t("layoutEditor.conflictOverwrite")}
+              </Button>
+            </div>
+          </div>
         )}
 
-        <div className="lay__bar-actions">
-          <Button variant="ghost" className="lay__help" onClick={() => setTourOpen(true)}
-            title={t("layoutEditor.tour.replay")} aria-label={t("layoutEditor.tour.replay")}>
+        {/* ── The tool strip ──────────────────────────────────────────────── */}
+        <div className="lay__tools" role="toolbar" aria-label={t("layoutEditor.tools.label")}>
+          <button type="button" className={`lay__tool${addOpen ? " is-on" : ""}`}
+            aria-pressed={addOpen} title={t("layoutEditor.tools.add")} aria-label={t("layoutEditor.tools.add")}
+            onClick={() => setAddOpen(!addOpen)}>
+            <FontAwesomeIcon icon={faPlus} />
+          </button>
+          <button type="button" className={`lay__tool${outlineOpen ? " is-on" : ""}`}
+            aria-pressed={outlineOpen} title={t("layoutEditor.tools.outline")} aria-label={t("layoutEditor.tools.outline")}
+            onClick={() => setOutlineOpen(!outlineOpen)}>
+            <FontAwesomeIcon icon={faLayerGroup} />
+          </button>
+          <span className="lay__tools-sep" aria-hidden="true" />
+          <button type="button" className="lay__tool"
+            title={t("layoutEditor.tour.replay")} aria-label={t("layoutEditor.tour.replay")}
+            onClick={() => { closePopovers(); setTourOpen(true); }}>
             <FontAwesomeIcon icon={faCircleQuestion} />
-          </Button>
-          <div className="lay__seg lay__mode" role="group" aria-label={t("layoutEditor.mode.label")}>
-            <button type="button" className={!advanced ? "is-on" : ""} aria-pressed={!advanced}
-              title={t("layoutEditor.mode.simpleHint")} onClick={() => advancedFlag.set(false)}>
-              {t("layoutEditor.mode.simple")}
-            </button>
-            <button type="button" className={advanced ? "is-on" : ""} aria-pressed={advanced}
-              title={t("layoutEditor.mode.advancedHint")} onClick={() => advancedFlag.set(true)}>
-              {t("layoutEditor.mode.advanced")}
-            </button>
-          </div>
-          {/* How the whole site sits in the window. Site-wide, like Publish, which is
-              why it sits beside it rather than with the page's own controls. */}
-          <SiteFramePopover pageKey={previewPageKey} onLiveChange={setLiveFrame} themeKey={themeKey} />
+          </button>
+        </div>
 
-          {/* THROWING WORK AWAY, behind a menu. All three undo something — a theme's
-              version, the draft, the whole arrangement — and they sat in the toolbar
-              at the same weight as Publish, which is the one button here that is used
-              on purpose and often. None of them is reached by accident now, and each
-              still confirms. */}
-          <div className="lay__menu" ref={menuRef}>
-            <Button variant="ghost"
-              aria-haspopup="menu" aria-expanded={menuOpen}
-              title={t("layoutEditor.draftActions")} aria-label={t("layoutEditor.draftActions")}
-              onClick={() => setMenuOpen((o) => !o)}>
-              <FontAwesomeIcon icon={faEllipsis} />
-            </Button>
-            {menuOpen && (
-              <div className="lay__menu-list" role="menu">
-                {/* Only when the installed theme actually ships this template — an
-                    item that 404s is worse than no item. */}
-                {templateInfo?.hasTheme && !variant && (
-                  <button type="button" role="menuitem"
-                    disabled={revertTheme.isPending}
-                    onClick={() => { setMenuOpen(false); void confirmRevertTheme(); }}>
-                    <FontAwesomeIcon icon={faRotateLeft} /> {t("layoutEditor.revertTheme")}
-                  </button>
-                )}
-                {/* Disabled rather than hidden, matching Publish: both act on the
-                    draft, and a control that vanishes when there is nothing to do
-                    teaches an admin less than one that greys out. */}
-                <button type="button" role="menuitem"
-                  disabled={discard.isPending || !hasDraft}
-                  onClick={() => { setMenuOpen(false); void confirmDiscard(); }}>
-                  <FontAwesomeIcon icon={faXmark} /> {t("layoutEditor.discard")}
+        {/* ── Add: ready-made sections, then blocks, under one search ──────── */}
+        {addOpen && (
+          <div className="lay__pop lay__pop--add" role="dialog" aria-label={t("layoutEditor.tools.add")}>
+            <label className="lay-lib__search">
+              <FontAwesomeIcon icon={faMagnifyingGlass} />
+              <input type="text" value={addQuery} autoFocus
+                placeholder={t("layoutEditor.addSearch")} aria-label={t("layoutEditor.addSearch")}
+                onChange={(e) => setAddQuery(e.target.value)} />
+              {addQuery && (
+                <button type="button" onClick={() => setAddQuery("")}
+                  title={t("layoutEditor.library.clear")} aria-label={t("layoutEditor.library.clear")}>
+                  <FontAwesomeIcon icon={faXmark} />
                 </button>
-                <button type="button" role="menuitem" className="lay__menu-danger"
-                  onClick={() => { setMenuOpen(false); void confirmReset(); }}>
-                  <FontAwesomeIcon icon={faRotateLeft} /> {t("layoutEditor.reset")}
-                </button>
+              )}
+            </label>
+            {insertTarget && (
+              <div className="lay-lib__insert" role="status">
+                <span>{t("layoutEditor.library.insertHere")}</span>
+                <button type="button" onClick={() => setInsertTarget(null)}>{t("layoutEditor.cancel")}</button>
               </div>
             )}
-          </div>
-
-        </div>
-      </div>
-
-      {/* A refused save. Deliberately a BANNER and not a toast: autosave is suspended
-          until this is answered, so it has to stay on screen until it is — a toast
-          that faded would leave the editor silently not saving. */}
-      {conflict && (
-        <div className="lay__conflict" role="alert">
-          <div>
-            <strong>{t("layoutEditor.conflictTitle")}</strong>
-            <p>{t("layoutEditor.conflictBody")}</p>
-          </div>
-          <div className="lay__conflict-actions">
-            <Button variant="ghost" onClick={takeTheirs}>
-              {t("layoutEditor.conflictReload")}
-            </Button>
-            <Button onClick={takeMine}>
-              {t("layoutEditor.conflictOverwrite")}
-            </Button>
-          </div>
-        </div>
-      )}
-
-
-      {showChanges && changes && changes.removed.length > 0 && (
-        <div className="lay__removed" role="status">
-          <span>{t("layoutEditor.sections.removed")}</span>
-          {changes.removed.map((r) => (
-            <button key={r.node.id} type="button" className="lay__removed-item" onClick={() => putBack(r)}
-              title={t("layoutEditor.sections.putBack")}>
-              <FontAwesomeIcon icon={iconFor(r.node.type)} /> {blockLabel(r.node.type)}
-              <em>{t("layoutEditor.sections.putBack")}</em>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="lay__grid">
-        {/* THREE panes: what the page is made of, the page, and the selected block.
-            The structure and the library share the left rail because both answer
-            "what goes on this page"; the inspector is opposite because it answers
-            "what about this one" — and putting it under the tree meant every
-            selection scrolled the thing you were selecting out of view. */}
-        <div className="lay__rail">
-          {/* ── The selected block's settings, IN the rail ─────────────────
-              They used to float over the canvas and cover the page they describe.
-              The rail answers "what goes on this page" when nothing is selected and
-              "what about this one" when something is: one place, one at a time, and
-              the canvas keeps its full width. Back (or Esc) returns to the blocks. */}
-        <div className="lay__tree">
-          {/* Blocks to add, or the whole tree. The canvas is where blocks are selected
-              and arranged now; the tree stays one tab away for everything the canvas
-              cannot show, and as the keyboard path. */}
-          {/* Simple mode has only the blocks, so a lone tab would be a label pretending to be a control. */}
-          <div className="lay__railtabs" role="tablist" aria-label={t("layoutEditor.library.tabs")}>
-            <button type="button" role="tab" aria-selected={railTab === "blocks"}
-              className={railTab === "blocks" ? "is-on" : ""} onClick={() => setRailTab("blocks")}>
-              {t("layoutEditor.sections.add")}
-            </button>
-            <button type="button" role="tab" aria-selected={railTab === "layers"}
-              className={railTab === "layers" ? "is-on" : ""} onClick={() => setRailTab("layers")}>
-              {t("layoutEditor.sections.outline")}
-            </button>
-          </div>
-
-          {railTab === "blocks" ? (
-            <>
             {/* The header and footer start from a ready-made style; blocks fine-tune it. */}
-            {doc && (templateKey === "chrome.header" || templateKey === "chrome.footer") && (
+            {doc && !addQuery && (templateKey === "chrome.header" || templateKey === "chrome.footer") && (
               <ChromeStyles kind={templateKey === "chrome.header" ? "header" : "footer"}
                 regions={doc.regions}
                 onApply={(next) => applyTree((r) => ({ ...r, ...next }))} />
             )}
             {doc && !isChromeTemplate(templateKey) && (
               <SectionPresets
+                query={addQuery}
                 onPick={placePreset}
                 onDragStart={(p) => announceDrag("section", p)}
                 onDragEnd={() => announceDrag(null)}
               />
             )}
+            <div className="lay-sec__head">{t("layoutEditor.library.blocks")}</div>
             <BlockLibrary
+              query={addQuery}
               templateKey={templateKey}
-              inserting={!!insertTarget}
+              inserting={false}
               onPick={placeBlock}
               onDragStartType={(type) => announceDrag(type)}
               onDragEndType={() => announceDrag(null)}
@@ -2304,444 +2346,211 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
                 ? { region: insertTarget.region, parentId: insertTarget.parentId }
                 : { region: openRegion, parentId: null })}
             />
-            </>
-          ) : (
-            <>
-              <div className="lay__pane-title">
-                {t("layoutEditor.structure")}
-                <span className="lay__pane-count">
-                  {t("layoutEditor.blockCount", { count: (doc?.regions[openRegion] ?? []).length })}
-                </span>
-              </div>
-              {regionTabs()}
-              <div className="lay__region-head">
-                <span>{regionLabel(openRegion, templateKey, t)}</span>
-                <Button variant="ghost"
-                  onClick={() => setBrowseTarget({ region: openRegion, parentId: null })}
-                  title={t("layoutEditor.addBlock")}>
-                  <FontAwesomeIcon icon={faPlus} />
-                </Button>
-              </div>
-              {regionPanel(openRegion)}
-            </>
-          )}
-        </div>
-        </div>
-
-        {/* ── Preview ───────────────────────────────────────────────────── */}
-        <div className="lay__preview">
-          {/* The canvas toolbar: who the page is drawn for, and how wide.
-              Both are about the page rather than about the document, which is why
-              they live over the canvas and not in the document toolbar above. */}
-          <div className="lay__canvasbar">
-            {/* The axis is named ONCE, beside the pair. Each button carried it
-                ("Audience: guests") back when this was a select and every option had
-                to say what it was an option for. */}
-            <span className="lay__canvasbar-label">{t("layoutEditor.audienceViewLabel")}</span>
-            <div className="lay__seg" role="group" aria-label={t("layoutEditor.audienceViewHint")}>
-              <button type="button" className={audience === "guests" ? "is-on" : ""}
-                onClick={() => setAudience("guests")}>
-                <FontAwesomeIcon icon={faEye} /> {t("layoutEditor.audienceView.guests")}
-              </button>
-              <button type="button" className={audience === "members" ? "is-on" : ""}
-                onClick={() => setAudience("members")}>
-                <FontAwesomeIcon icon={faUsers} /> {t("layoutEditor.audienceView.members")}
-              </button>
-            </div>
-
-            {/* Plugin art that shows only part of the year is hidden most of it, which is
-                exactly when an admin arranges things — so the canvas can pretend it is
-                that day. Offered when an edge's plugin names one (`viewDate`). */}
-            {advanced && seasonStart && (
-              <>
-                <span className="lay__canvasbar-label">{t("layoutEditor.edge.viewingOn")}</span>
-                <div className="lay__seg" role="group" aria-label={t("layoutEditor.edge.viewingOn")}>
-                  <button type="button" className={!viewDate ? "is-on" : ""} onClick={() => setViewDate(null)}>
-                    {t("layoutEditor.edge.today")}
-                  </button>
-                  <button type="button" className={viewDate ? "is-on" : ""} onClick={() => setViewDate(seasonStart)}>
-                    {dateFromMonthDay(seasonStart).toLocaleDateString(i18n.language, { month: "short", day: "numeric" })}
-                  </button>
-                </div>
-              </>
-            )}
-
-            {/* Time-of-day art (a sun by day, stars by night) follows each visitor's clock,
-                so the canvas can pretend it is another hour. */}
-            {advanced && (usesTime || viewHour !== null) && (
-              <>
-                <span className="lay__canvasbar-label">{t("layoutEditor.edge.viewingAt")}</span>
-                <select className="acp-input lay__canvasbar-select" aria-label={t("layoutEditor.edge.viewingAt")}
-                  value={viewHour ?? ""} onChange={(e) => setViewHour(e.target.value === "" ? null : Number(e.target.value))}>
-                  <option value="">{t("layoutEditor.edge.now")}</option>
-                  {Array.from({ length: 24 }, (_, h) => (
-                    <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>
-                  ))}
-                </select>
-              </>
-            )}
-
-            <div className="lay__seg lay__seg--icons" role="group" aria-label={t("layoutEditor.deviceHint")}>
-              {(Object.keys(DEVICES) as DeviceId[]).map((id) => (
-                <button key={id} type="button"
-                  className={device === id ? "is-on" : ""}
-                  title={DEVICES[id].width === "fill"
-                    ? t("layoutEditor.deviceFill")
-                    : `${t(`layoutEditor.device.${id}`)} · ${DEVICES[id].width}px`}
-                  aria-label={t(`layoutEditor.device.${id}`)}
-                  onClick={() => setDevice(id)}>
-                  <FontAwesomeIcon icon={DEVICES[id].icon} />
-                </button>
-              ))}
-            </div>
-
-            {/* ⚠ A MODE, not a one-shot. Icons are clicked in runs — changing four
-                of them should not mean four trips back to this button. While it is
-                on, a click in the preview picks an icon instead of selecting a
-                block, and the preview outlines every icon so that is visible. */}
-            {advanced && <button type="button"
-              className={`lay__zoom${iconMode ? " is-on" : ""}`}
-              aria-pressed={iconMode}
-              title={t("layoutEditor.iconModeHint")}
-              onClick={() => {
-                const on = !iconMode;
-                setIconMode(on);
-                if (!on) setIconPick(null);
-                previewRef.current?.contentWindow?.postMessage(
-                  { source: "xt-editor", type: "iconMode", on }, window.location.origin,
-                );
-              }}>
-              <FontAwesomeIcon icon={faIcons} /> {t("layoutEditor.iconMode")}
-            </button>}
-
-            <span className="lay__canvasbar-width">
-              {t(`layoutEditor.device.${device}`)} · {deviceWidth}
-            </span>
-
-            {/* Only offered when it would do something: at desktop width in a wide
-                pane the frame already fits, and a Fit button that changes nothing is
-                a control an admin has to test to understand.
-                ⚠ Hiding it does not clear `zoom` — a pane that grows past the frame
-                resolves `scale` to 1 on its own, so a fit left switched on is already
-                indistinguishable from full size, and keeping the state means shrinking
-                the window back does not silently lose the choice. */}
-            {oversized && (
-              <button type="button"
-                className={`lay__zoom${zoom === "fit" ? " is-on" : ""}`}
-                onClick={() => setZoom((z) => (z === "fit" ? "full" : "fit"))}
-                title={t("layoutEditor.zoomHint")}>
-                {zoom === "fit" ? `${Math.round(scale * 100)}%` : "100%"}
-              </button>
-            )}
-
-            {advanced && <span className="lay__preview-url">{previewSrc}</span>}
-            {/* The preview, in a tab of its own. The draft has been renderable at a
-                real URL all along — `?__layout=draft` is what the frame itself loads —
-                and nothing linked to it, so checking a layout at the browser's own
-                width meant typing the parameter by hand. `noreferrer` with `_blank`
-                as everywhere else. */}
-            {advanced && <a className="lay__preview-open" href={previewSrc}
-               target="_blank" rel="noreferrer"
-               title={t("layoutEditor.openPreview")} aria-label={t("layoutEditor.openPreview")}>
-              <FontAwesomeIcon icon={faArrowUpRightFromSquare} />
-            </a>}
           </div>
-          {/* The real route, so blocks receive real context. An iframe keeps ACP
-              chrome CSS from bleeding into the site preview. Hover, click-select
-              and drag inside it are wired by previewBridge over postMessage. */}
-          {/* Re-push on load: the iframe starts by fetching the SAVED draft, so
-              without this a reload would silently drop unsaved edits from view. */}
-          <div ref={stageRef} className="lay__stage">
-            <div className="lay__frame" style={frameBox}>
-              <iframe
-                ref={previewRef}
-                src={previewSrc}
-                title={t("layoutEditor.preview")}
-                style={frameStyle}
-                // A reload throws away the iframe's module state, so the working
-                // document, the chosen audience and the pending tokens all have to be
-                // re-sent — otherwise a reload silently drops unsaved edits from view,
-                // reverts the preview to showing every audience, and loses the staged
-                // colours, which live in the editor and not in the served CSS.
-                onLoad={() => pushTo(previewRef.current?.contentWindow, audience)}
-              />
+        )}
+
+        {/* ── Outline: the whole tree ─────────────────────────────────────── */}
+        {outlineOpen && (
+          <div className="lay__pop lay__pop--outline" role="dialog" aria-label={t("layoutEditor.tools.outline")}>
+            <div className="lay__pane-title">
+              {t("layoutEditor.structure")}
+              <span className="lay__pane-count">
+                {t("layoutEditor.blockCount", { count: (doc?.regions[openRegion] ?? []).length })}
+              </span>
             </div>
-          </div>
-
-        </div>
-
-        {/* ── Settings: the selection's, or the theme's when nothing is selected ──
-            The third pane (ADR-0012). The rail on the left is always how things are
-            ADDED and found; this one is always what the selected thing is. */}
-        <div className="lay__inspector">
-          {selected && doc ? (
-          <div className="lay__props">
-            <div className="lay__props-bar">
-              <span className="lay__props-bar-title">{t("layoutEditor.sections.settingsTitle")}</span>
+            {regionTabs()}
+            <div className="lay__region-head">
+              <span>{regionLabel(openRegion, templateKey, t)}</span>
               <Button variant="ghost"
-                onClick={() => setSelectedId(null)}
-                title={t("layoutEditor.closeSettings")}
-                aria-label={t("layoutEditor.closeSettings")}>
-                <FontAwesomeIcon icon={faXmark} />
+                onClick={() => setBrowseTarget({ region: openRegion, parentId: null })}
+                title={t("layoutEditor.addBlock")} aria-label={t("layoutEditor.addBlock")}>
+                <FontAwesomeIcon icon={faPlus} />
               </Button>
             </div>
+            {regionPanel(openRegion)}
+          </div>
+        )}
 
-            <div className="lay__props-ident">
+        {/* ── Site layout, opened from the Studio's menu ──────────────────────
+            Always mounted: the working frame it holds is what the preview draws. */}
+        <div className="lay__frame-anchor">
+          <SiteFramePopover pageKey={previewPageKey} onLiveChange={setLiveFrame} themeKey={themeKey}
+            open={frameOpen} onOpenChange={setFrameOpen} />
+        </div>
+
+        {/* ── The inspector: only while something is selected ─────────────── */}
+        {selected && doc && (
+          <aside className="lay__inspector" aria-label={t("layoutEditor.blockSettings")}>
+            <div className="lay__insp-head">
               <span className="lay__props-icon" aria-hidden="true">
                 <FontAwesomeIcon icon={iconFor(selected.node.type)} />
               </span>
-              <span className="lay__props-text">
+              <div className="lay__insp-ident">
                 <b>{blockLabel(selected.node.type)}</b>
-                {/* Where it sits: the area, then each container. A parent is otherwise
-                    hard to click, since every point inside it belongs to a child. */}
+                {/* Where it sits: the area, then each container (a parent is otherwise
+                    hard to click, since every point inside it belongs to a child), then
+                    its place in its list. */}
                 <span className="lay__props-path">
                   <span>{regionLabel(selected.region, templateKey, t)}</span>
-                  {ancestorsOf(doc.regions, selected.node.id).map((p) => (
+                  {selectedPath.map((p) => (
                     <span key={p.id} className="lay__props-path-step">
                       <span aria-hidden="true">›</span>
                       <button type="button" onClick={() => setSelectedId(p.id)}>{blockLabel(p.type)}</button>
                     </span>
                   ))}
+                  <span aria-hidden="true">·</span>
+                  <span>{t("layoutEditor.inspector.position", { n: selected.index + 1, total: selected.list.length })}</span>
                 </span>
-              </span>
-            </div>
-
-            {/* One row of everything that ARRANGES the block. The canvas has the same
-                actions on the block itself; these are here so the panel is enough. */}
-            <div className="lay__props-acts">
-              <Button variant="ghost"
-                disabled={selected.index === 0}
-                onClick={() => nudge(selected.node.id, -1)}
-                title={`${t("layoutEditor.moveUp")} (Alt+↑)`} aria-label={t("layoutEditor.moveUp")}>
-                <FontAwesomeIcon icon={faArrowUp} />
-              </Button>
-              <Button variant="ghost"
-                disabled={selected.index >= selected.list.length - 1}
-                onClick={() => nudge(selected.node.id, 1)}
-                title={`${t("layoutEditor.moveDown")} (Alt+↓)`} aria-label={t("layoutEditor.moveDown")}>
-                <FontAwesomeIcon icon={faArrowDown} />
-              </Button>
-              <div className="lay__moveto">
-                <button type="button" className={`btn-ghost btn-sm${moveOpen ? " is-on" : ""}`}
-                  aria-expanded={moveOpen} onClick={() => setMoveOpen((o) => !o)}>
-                  <FontAwesomeIcon icon={faUpDownLeftRight} /> {t("layoutEditor.moveTo")}
-                </button>
-                {moveOpen && (
-                  <div className="lay__moveto-list" role="menu">
-                    <div className="lay__moveto-head">{t("layoutEditor.moveToTitle")}</div>
-                    {moveTargets.length === 0 && <div className="lay__moveto-none">{t("layoutEditor.moveToNone")}</div>}
-                    {moveTargets.map((tg) => (
-                      <button key={`${tg.region}:${tg.parentId ?? ""}`} type="button" role="menuitem"
-                        className="lay__moveto-item" disabled={tg.current}
-                        style={{ paddingInlineStart: `${12 + tg.depth * 14}px` }}
-                        onClick={() => { moveInto(selected.node.id, tg.region, tg.parentId); setMoveOpen(false); }}>
-                        <FontAwesomeIcon icon={tg.parentId ? iconFor(tg.type!) : faWindowMaximize} />
-                        <span>{tg.label}</span>
-                        {tg.current && <em>{t("layoutEditor.moveToHere")}</em>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <span className="lay__props-acts-gap" />
-              <Button variant="ghost"
-                onClick={() => duplicateNode(selected.node.id)}
-                title={`${t("layoutEditor.duplicateBlock")} (Ctrl+D)`} aria-label={t("layoutEditor.duplicateBlock")}>
-                <FontAwesomeIcon icon={faClone} />
-              </Button>
-              {!required.has(selected.node.type) && (
-                <Button variant="ghost" className="lay__danger"
-                  onClick={() => removeNode(selected.node.id)}
-                  title={`${t("layoutEditor.removeBlock")} (Del)`} aria-label={t("layoutEditor.removeBlock")}>
-                  <FontAwesomeIcon icon={faTrash} />
-                </Button>
-              )}
-            </div>
-
-            {/* Two tabs, as the design draws them: what this BLOCK is (its settings, who
-                sees it, its edge art) and the THEME it sits in (colourway, corners, glow
-                — tokens, saved in the appearance draft). The block's style variant sits
-                under Theme style: it chooses which of the theme's looks the block wears,
-                and its colours are theme tokens too. */}
-            {advanced && <div className="lay__props-tabs" role="tablist" aria-label={t("layoutEditor.inspectorTabs")}>
-              <button type="button" role="tab" aria-selected={inspectorTab === "block"}
-                className={inspectorTab === "block" ? "is-on" : ""} onClick={() => setInspectorTab("block")}>
-                <FontAwesomeIcon icon={faCube} />{t("layoutEditor.tabBlock")}
-              </button>
-              <button type="button" role="tab" aria-selected={inspectorTab === "theme"}
-                className={inspectorTab === "theme" ? "is-on" : ""} onClick={() => setInspectorTab("theme")}>
-                <FontAwesomeIcon icon={faPalette} />{t("layoutEditor.tabTheme")}
-              </button>
-            </div>}
-            <div className="lay__props-body">
-              {/* Simple mode is the block's own settings only. */}
-              {inspectorTab === "block" || !advanced ? (
-                <>
-                {(() => {
-                  const about = t(`layoutEditor.blockDesc.${selected.node.type}`, { defaultValue: "" });
-                  return about ? <p className="lay__props-about">{about}</p> : null;
-                })()}
-                {(selected.node.type === "section" || selected.node.type === "columns") && (
-                  <SectionColumnsPicker
-                    key={`cols:${selected.node.id}`}
-                    value={sectionLayoutOf(selected.node)}
-                    onChange={(k) => applyTree((r) => setSectionLayout(r, selected.node.id, k))}
-                  />
-                )}
-                {(() => {
-                  // Text typed over a TRANSLATED default is one language for everyone
-                  // now. Said where it happened, with the way back.
-                  const shipped = findNode(defaultLayoutFor(templateKey).regions, selected.node.id)?.node;
-                  const fixed = Object.entries(shipped?.props ?? {}).filter(([k, v]) =>
-                    !!v && typeof v === "object" && "key" in v && typeof selected.node.props[k] === "string");
-                  if (fixed.length === 0) return null;
-                  return (
-                    <div className="lay__fixedtext">
-                      <p className="acp-hint">{t("layoutEditor.sections.fixedText")}</p>
-                      <Button variant="ghost"
-                        onClick={() => updateProps(selected.node.id, { ...selected.node.props, ...Object.fromEntries(fixed) })}>
-                        {t("layoutEditor.sections.useTranslated")}
-                      </Button>
+                {/* "Move to…": what a drag on the canvas cannot reach — a container's
+                    sibling, another area of the page. Up/down/duplicate/remove are on
+                    the block itself. */}
+                <div className="lay__moveto">
+                  <button type="button" className={`lay__moveto-btn${moveOpen ? " is-on" : ""}`}
+                    aria-expanded={moveOpen} onClick={() => setMoveOpen((o) => !o)}>
+                    <FontAwesomeIcon icon={faUpDownLeftRight} /> {t("layoutEditor.moveTo")}
+                  </button>
+                  {moveOpen && (
+                    <div className="lay__moveto-list" role="menu">
+                      <div className="lay__moveto-head">{t("layoutEditor.moveToTitle")}</div>
+                      {moveTargets.length === 0 && <div className="lay__moveto-none">{t("layoutEditor.moveToNone")}</div>}
+                      {moveTargets.map((tg) => (
+                        <button key={`${tg.region}:${tg.parentId ?? ""}`} type="button" role="menuitem"
+                          className="lay__moveto-item" disabled={tg.current}
+                          style={{ paddingInlineStart: `${12 + tg.depth * 14}px` }}
+                          onClick={() => { moveInto(selected.node.id, tg.region, tg.parentId); setMoveOpen(false); }}>
+                          <FontAwesomeIcon icon={tg.parentId ? iconFor(tg.type!) : faWindowMaximize} />
+                          <span>{tg.label}</span>
+                          {tg.current && <em>{t("layoutEditor.moveToHere")}</em>}
+                        </button>
+                      ))}
                     </div>
-                  );
-                })()}
-                <div className="lay__props-section">{t("layoutEditor.sectionSettings")}</div>
-                {(() => {
-                  // The site chrome's three bands have their own panels (ChromeSettings),
-                  // which also carry the structure settings: where search sits, the
-                  // navbar's small logo, which end its links sit at.
-                  const Chrome = CHROME_SETTINGS[selected.node.type];
-                  if (Chrome && doc) {
+                  )}
+                </div>
+              </div>
+              <button type="button" className="lay__iconbtn"
+                onClick={() => setSelectedId(null)}
+                title={`${t("layoutEditor.closeSettings")} (Esc)`}
+                aria-label={t("layoutEditor.closeSettings")}>
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            {/* Three tabs: what the block SAYS, how it LOOKS, and who SEES it. */}
+            <div className="lay__insp-tabs" role="tablist" aria-label={t("layoutEditor.inspectorTabs")}>
+              {(["content", "look", "visibility"] as const).map((tab) => (
+                <button key={tab} type="button" role="tab" aria-selected={inspectorTab === tab}
+                  className={inspectorTab === tab ? "is-on" : ""} onClick={() => setInspectorTab(tab)}>
+                  {t(`layoutEditor.inspector.${tab}`)}
+                  {tab === "visibility" && selected.node.visibility && <span className="lay__insp-dot" />}
+                </button>
+              ))}
+            </div>
+
+            <div className="lay__insp-body">
+              {inspectorTab === "content" && (
+                <>
+                  {(() => {
+                    const about = t(`layoutEditor.blockDesc.${selected.node.type}`, { defaultValue: "" });
+                    return about ? <p className="lay__props-about">{about}</p> : null;
+                  })()}
+                  {(selected.node.type === "section" || selected.node.type === "columns") && (
+                    <SectionColumnsPicker
+                      key={`cols:${selected.node.id}`}
+                      value={sectionLayoutOf(selected.node)}
+                      onChange={(k) => applyTree((r) => setSectionLayout(r, selected.node.id, k))}
+                    />
+                  )}
+                  {(() => {
+                    // Text typed over a TRANSLATED default is one language for everyone
+                    // now. Said where it happened, with the way back.
+                    const shipped = findNode(defaultLayoutFor(templateKey).regions, selected.node.id)?.node;
+                    const fixed = Object.entries(shipped?.props ?? {}).filter(([k, v]) =>
+                      !!v && typeof v === "object" && "key" in v && typeof selected.node.props[k] === "string");
+                    if (fixed.length === 0) return null;
                     return (
-                      <>
+                      <div className="lay__fixedtext">
+                        <p className="acp-hint">{t("layoutEditor.sections.fixedText")}</p>
+                        <Button variant="ghost"
+                          onClick={() => updateProps(selected.node.id, { ...selected.node.props, ...Object.fromEntries(fixed) })}>
+                          {t("layoutEditor.sections.useTranslated")}
+                        </Button>
+                      </div>
+                    );
+                  })()}
+                  {(() => {
+                    // The site chrome's three bands have their own panels (ChromeSettings),
+                    // which also carry the structure settings: where search sits, the
+                    // navbar's small logo, which end its links sit at.
+                    const Chrome = CHROME_SETTINGS[selected.node.type];
+                    if (Chrome) {
+                      return (
                         <Chrome key={`chrome:${selected.node.id}`} node={selected.node} regions={doc.regions}
                           onProps={(next) => updateProps(selected.node.id, next)}
                           onTree={(next) => applyTree(() => next)} />
+                      );
+                    }
+                    const hasProps = Object.keys(schemaFor(selected.node.type)?.properties ?? {}).length > 0;
+                    return (
+                      <>
+                        <SchemaFields
+                          compact
+                          schema={schemaFor(selected.node.type)}
+                          // Core blocks' setting texts are translated; a plugin block's are its own.
+                          textKey={`blocks.${blockTextType(selected.node.type)}.props`}
+                          values={selected.node.props}
+                          onChange={(next) => updateProps(selected.node.id, next)}
+                          // The background props get a picker, an uploader and a preview
+                          // instead of a text box and a number — see BlockBackground.
+                          omit={paintsBackground(selected.node.type) ? BACKGROUND_PROPS : undefined}
+                        />
+                        {!hasProps && !paintsBackground(selected.node.type) && (
+                          <div className="acp-hint">{t("layoutEditor.noProps")}</div>
+                        )}
+                        {/* ⚠ NAMESPACED key: two siblings sharing a key make React
+                            duplicate them. */}
+                        {paintsBackground(selected.node.type) && (
+                          <BlockBackgroundFields
+                            key={`bg:${selected.node.id}`}
+                            image={selected.node.props.backgroundImage as string | undefined}
+                            gradient={selected.node.props.backgroundGradient as string[] | undefined}
+                            angle={selected.node.props.backgroundAngle as number | undefined}
+                            onChange={(patch) => updateProps(selected.node.id, { ...selected.node.props, ...patch })}
+                            inherits={STYLED_SURFACES.has(selected.node.type)}
+                          />
+                        )}
                       </>
                     );
-                  }
-                  const hasProps = Object.keys(schemaFor(selected.node.type)?.properties ?? {}).length > 0;
-                  return (
-                    <>
-                      <SchemaFields
-                        compact
-                        schema={schemaFor(selected.node.type)}
-                        // Core blocks' setting texts are translated; a plugin block's are its own.
-                        textKey={`blocks.${blockTextType(selected.node.type)}.props`}
-                        values={selected.node.props}
-                        onChange={(next) => updateProps(selected.node.id, next)}
-                        // The background props get a picker, an uploader and a preview
-                        // instead of a text box and a number — see BlockBackground.
-                        omit={paintsBackground(selected.node.type) ? BACKGROUND_PROPS : undefined}
+                  })()}
+
+                  {/* One icon, picked in the preview. Shown only while an icon of THIS
+                      block is picked — the override lives on the block. */}
+                  {iconPick && iconPick.id === selected.node.id && (
+                    <div className="lay__iconpick" ref={iconPanelRef}>
+                      <div className="acp-label">
+                        {t("layoutEditor.iconOverride", { slot: iconPick.slot.replace("#", " · ") })}
+                      </div>
+                      <IconPicker
+                        key={iconPick.slot}
+                        value={selected.node.iconOverrides?.[iconPick.slot] ?? ""}
+                        onChange={(tok) => applyTree((r) =>
+                          updateBlockIconOverride(r, iconPick.id, iconPick.slot, tok))}
                       />
-                      {!hasProps && <div className="acp-hint">{t("layoutEditor.noProps")}</div>}
-                      {/* Whether a block paints is read from its SCHEMA, not its name.
-                          ⚠ NAMESPACED key: BlockStyleFields below keys on the bare id, and
-                          two siblings sharing a key make React duplicate them. */}
-                      {paintsBackground(selected.node.type) && (
-                        <BlockBackgroundFields
-                          key={`bg:${selected.node.id}`}
-                          image={selected.node.props.backgroundImage as string | undefined}
-                          gradient={selected.node.props.backgroundGradient as string[] | undefined}
-                          angle={selected.node.props.backgroundAngle as number | undefined}
-                          onChange={(patch) => updateProps(selected.node.id, { ...selected.node.props, ...patch })}
-                          inherits={STYLED_SURFACES.has(selected.node.type)}
-                        />
-                      )}
-                    </>
-                  );
-                })()}
-
-
-                {/* The header's dropdowns + the pill they open from: theme tokens, offered
-                    where the admin clicks them (the preview opens the dropdown too). */}
-                {(() => {
-                  const groups = menuGroupsFor(selected.node.type);
-                  return groups && (
-                    <InspectorFold key={`menu:${selected.node.id}`} defaultOpen
-                      title={t("layoutEditor.dropdownStyle")}>
-                      <BlockMenuStyle groups={groups} />
-                    </InspectorFold>
-                  );
-                })()}
-
-                {/* A required block may be moved anywhere but never restricted: an
-                    audience would achieve by hiding exactly what deletion is
-                    forbidden to do. Refused by the API too. */}
-                {/* Advanced only — unless the block already HAS an audience, which must
-                    stay visible (and removable) in Simple too. */}
-                {(advanced || selected.node.visibility) && (
-                <InspectorFold key={`vis:${selected.node.id}`} title={t("layoutEditor.whoSeesIt")}
-                  active={!!selected.node.visibility}>
-                  {required.has(selected.node.type) ? (
-                    <div className="acp-hint lay__vis-note">{t("layoutEditor.audienceRequired")}</div>
-                  ) : (
-                    <BlockVisibilityFields bare
-                      value={selected.node.visibility}
-                      onChange={(next) => updateVisibility(selected.node.id, next)}
-                    />
-                  )}
-                </InspectorFold>
-                )}
-
-                {/* Edge art belongs to a SURFACE — a band, a card, a panel — not to a link
-                    or a button. Still offered where a block already has some, so it can
-                    be taken off again. */}
-                {((advanced && hasSurface(selected.node.type)) || selected.node.edges) && (
-                  <InspectorFold key={`edge:${selected.node.id}`} title={t("layoutEditor.edge.title")}
-                    active={!!(selected.node.edges?.top || selected.node.edges?.bottom)}>
-                    <BlockEdgeArtFields bare
-                      clipsOutside={clipsOutside(previewRef.current, selected.node.id)}
-                      blockType={selected.node.type}
-                      templateKey={templateKey}
-                      value={selected.node.edges}
-                      onChange={(next) => applyTree((r) => updateBlockEdges(r, selected.node.id, next))}
-                    />
-                  </InspectorFold>
-                )}
-
-                {/* Add-ons' settings for this kind of block (an avatar effect on the avatar
-                    block). They stage site-wide theme tokens, so they show on every page. */}
-                {blockPanelsFor(selected.node.type).map(({ id, title, active, Panel }) => (
-                  <InspectorFold key={`panel:${id}:${selected.node.id}`} title={title()}
-                    active={active?.(themeTokens) ?? false}>
-                    <Panel
-                      block={{ id: selected.node.id, type: selected.node.type, props: selected.node.props ?? {} }}
-                      templateKey={templateKey}
-                      themeTokens={themeTokens}
-                      setThemeTokens={(tokens) => patchThemeTokens.mutate(tokens)}
-                    />
-                  </InspectorFold>
-                ))}
-
-                {/* One icon, picked in the preview. Shown only while an icon of THIS block
-                    is picked — the override lives on the block. */}
-                {iconPick && iconPick.id === selected.node.id && (
-                  <div className="lay__iconpick" ref={iconPanelRef}>
-                    <div className="acp-label">
-                      {t("layoutEditor.iconOverride", { slot: iconPick.slot.replace("#", " · ") })}
+                      {/* Clearing must be reachable: the picker has no empty state. */}
+                      <Button variant="ghost"
+                        disabled={!selected.node.iconOverrides?.[iconPick.slot]}
+                        onClick={() => applyTree((r) =>
+                          updateBlockIconOverride(r, iconPick.id, iconPick.slot, undefined))}>
+                        {t("layoutEditor.iconOverrideClear")}
+                      </Button>
                     </div>
-                    <IconPicker
-                      key={iconPick.slot}
-                      value={selected.node.iconOverrides?.[iconPick.slot] ?? ""}
-                      onChange={(tok) => applyTree((r) =>
-                        updateBlockIconOverride(r, iconPick.id, iconPick.slot, tok))}
-                    />
-                    {/* Clearing must be reachable: the picker has no empty state. */}
-                    <Button variant="ghost"
-                      disabled={!selected.node.iconOverrides?.[iconPick.slot]}
-                      onClick={() => applyTree((r) =>
-                        updateBlockIconOverride(r, iconPick.id, iconPick.slot, undefined))}>
-                      {t("layoutEditor.iconOverrideClear")}
-                    </Button>
-                  </div>
-                )}
-
+                  )}
                 </>
-              ) : (
-                <ThemeStyleFields>
-                {/* Click-to-scope: the block chooses a look, the panel edits what that
-                      look means. Keyed by block so switching selection resets it. */}
+              )}
+
+              {inspectorTab === "look" && (
+                <>
+                  {/* The block chooses one of the theme's looks; the panel edits what that
+                      look means (theme tokens). Keyed by block so switching resets it. */}
                   <BlockStyleFields
                     key={selected.node.id}
                     variant={selected.node.variant}
@@ -2752,31 +2561,218 @@ function LayoutEditorInner({ themeKey }: { themeKey: string | null }) {
                     onHeadingFontChange={(next) => updateHeadingFont(selected.node.id, next)}
                     isContainer={!!getBlock(selected.node.type)?.container}
                     onPreviewCss={setVariantCss}
+                    showClassName={advanced}
                   />
 
-                </ThemeStyleFields>
+                  {/* The header's dropdowns + the pill they open from: theme tokens,
+                      offered where the admin clicks them. */}
+                  {(() => {
+                    const groups = menuGroupsFor(selected.node.type);
+                    return groups && (
+                      <InspectorFold key={`menu:${selected.node.id}`} defaultOpen
+                        title={t("layoutEditor.dropdownStyle")}>
+                        <BlockMenuStyle groups={groups} />
+                      </InspectorFold>
+                    );
+                  })()}
+
+                  {/* Edge art belongs to a SURFACE — a band, a card, a panel. Advanced,
+                      unless the block already has some, so it can be taken off again. */}
+                  {((advanced && hasSurface(selected.node.type)) || selected.node.edges) && (
+                    <InspectorFold key={`edge:${selected.node.id}`} title={t("layoutEditor.edge.title")}
+                      active={!!(selected.node.edges?.top || selected.node.edges?.bottom)}>
+                      <BlockEdgeArtFields bare
+                        clipsOutside={clipsOutside(previewRef.current, selected.node.id)}
+                        blockType={selected.node.type}
+                        templateKey={templateKey}
+                        value={selected.node.edges}
+                        onChange={(next) => applyTree((r) => updateBlockEdges(r, selected.node.id, next))}
+                      />
+                    </InspectorFold>
+                  )}
+
+                  {/* Add-ons' settings for this kind of block (an avatar effect on the
+                      avatar block). They stage site-wide theme tokens. */}
+                  {blockPanelsFor(selected.node.type).map(({ id, title, active: isActive, Panel }) => (
+                    <InspectorFold key={`panel:${id}:${selected.node.id}`} title={title()}
+                      active={isActive?.(themeTokens) ?? false}>
+                      <Panel
+                        block={{ id: selected.node.id, type: selected.node.type, props: selected.node.props ?? {} }}
+                        templateKey={templateKey}
+                        themeTokens={themeTokens}
+                        setThemeTokens={(tokens) => patchThemeTokens.mutate(tokens)}
+                      />
+                    </InspectorFold>
+                  ))}
+                </>
+              )}
+
+              {inspectorTab === "visibility" && (
+                // A required block may be moved anywhere but never restricted: an
+                // audience would achieve by hiding exactly what deletion is forbidden to
+                // do. Refused by the API too.
+                required.has(selected.node.type) ? (
+                  <div className="acp-hint lay__vis-note">{t("layoutEditor.audienceRequired")}</div>
+                ) : (
+                  <BlockVisibilityFields bare
+                    value={selected.node.visibility}
+                    onChange={(next) => updateVisibility(selected.node.id, next)}
+                  />
+                )
+              )}
+
+              <p className="lay__insp-tip">{t("layoutEditor.inspector.tip")}</p>
+            </div>
+          </aside>
+        )}
+
+        {/* What was removed since the last publish, while the changes are marked. */}
+        {showChanges && changes && changes.removed.length > 0 && (
+          <div className="lay__removed" role="status">
+            <span>{t("layoutEditor.sections.removed")}</span>
+            {changes.removed.map((r) => (
+              <button key={r.node.id} type="button" className="lay__removed-item" onClick={() => putBack(r)}
+                title={t("layoutEditor.sections.putBack")}>
+                <FontAwesomeIcon icon={iconFor(r.node.type)} /> {blockLabel(r.node.type)}
+                <em>{t("layoutEditor.sections.putBack")}</em>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* ── The dock: who the page is drawn for, how wide, what changed ─── */}
+        <div className="lay__dock">
+          {/* The audience axis: whose arrangement is being worked on. It filters the
+              outline too — both ask `audienceInView`, so they never disagree. */}
+          <div className="lay__dock-seg" role="group" aria-label={t("layoutEditor.audienceViewHint")}>
+            {(["guests", "members"] as const).map((a) => (
+              <button key={a} type="button" className={audience === a ? "is-on" : ""}
+                aria-pressed={audience === a} onClick={() => setAudience(a)}>
+                {t(`layoutEditor.audienceView.${a}`)}
+              </button>
+            ))}
+          </div>
+          <span className="lay__dock-sep" aria-hidden="true" />
+          <div className="lay__dock-seg" role="group" aria-label={t("layoutEditor.deviceHint")}>
+            {(Object.keys(DEVICES) as DeviceId[]).map((id) => (
+              <button key={id} type="button"
+                className={device === id ? "is-on" : ""}
+                aria-pressed={device === id}
+                title={DEVICES[id].width === "fill"
+                  ? t("layoutEditor.deviceFill")
+                  : `${t(`layoutEditor.device.${id}`)} · ${DEVICES[id].width}px`}
+                aria-label={t(`layoutEditor.device.${id}`)}
+                onClick={() => setDevice(id)}>
+                <FontAwesomeIcon icon={DEVICES[id].icon} />
+              </button>
+            ))}
+          </div>
+          {changes && (
+            <>
+              <span className="lay__dock-sep" aria-hidden="true" />
+              {/* What publishing would change; pressed, the page marks each one. */}
+              <button type="button" className={`lay__changes${showChanges ? " is-on" : ""}`}
+                aria-pressed={showChanges} disabled={changeCount === 0}
+                onClick={() => setShowChanges((v) => !v)}>
+                <FontAwesomeIcon icon={faCodeCompare} />
+                {changeCount === 0
+                  ? t("layoutEditor.sections.noChanges")
+                  : showChanges
+                    ? t("layoutEditor.sections.hideChanges")
+                    : t("layoutEditor.sections.changes", { count: changeCount })}
+              </button>
+            </>
+          )}
+          {/* The Advanced extras, never in the default view: the day and hour the
+              page pretends it is, icon mode, the zoom, and the preview's own URL. */}
+          {(advanced || oversized) && (
+            <div className="lay__dock-more" ref={dockMenuRef}>
+              <button type="button" className="lay__dock-btn"
+                aria-haspopup="menu" aria-expanded={dockMenuOpen}
+                title={t("layoutEditor.moreView")} aria-label={t("layoutEditor.moreView")}
+                onClick={() => setDockMenuOpen((o) => !o)}>
+                <FontAwesomeIcon icon={faEllipsis} />
+              </button>
+              {dockMenuOpen && (
+                <div className="lay__dock-menu" role="menu">
+                  {/* Only offered when it would do something. */}
+                  {oversized && (
+                    <div className="lay__dock-row">
+                      <span>{t("layoutEditor.zoomLabel")}</span>
+                      <div className="lay__seg">
+                        <button type="button" className={zoom === "fit" ? "is-on" : ""} title={t("layoutEditor.zoomHint")}
+                          onClick={() => setZoom("fit")}>{`${Math.round(Math.min(1, area / deviceWidth) * 100)}%`}</button>
+                        <button type="button" className={zoom === "full" ? "is-on" : ""} title={t("layoutEditor.zoomHint")}
+                          onClick={() => setZoom("full")}>100%</button>
+                      </div>
+                    </div>
+                  )}
+                  {/* Plugin art that shows only part of the year is hidden most of it,
+                      which is exactly when an admin arranges things. */}
+                  {advanced && seasonStart && (
+                    <div className="lay__dock-row">
+                      <span>{t("layoutEditor.edge.viewingOn")}</span>
+                      <div className="lay__seg">
+                        <button type="button" className={!viewDate ? "is-on" : ""} onClick={() => setViewDate(null)}>
+                          {t("layoutEditor.edge.today")}
+                        </button>
+                        <button type="button" className={viewDate ? "is-on" : ""} onClick={() => setViewDate(seasonStart)}>
+                          {dateFromMonthDay(seasonStart).toLocaleDateString(i18n.language, { month: "short", day: "numeric" })}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {/* Time-of-day art follows each visitor's clock. */}
+                  {advanced && (usesTime || viewHour !== null) && (
+                    <div className="lay__dock-row">
+                      <label htmlFor="lay-view-hour">{t("layoutEditor.edge.viewingAt")}</label>
+                      <select id="lay-view-hour" className="acp-input lay__canvasbar-select"
+                        value={viewHour ?? ""} onChange={(e) => setViewHour(e.target.value === "" ? null : Number(e.target.value))}>
+                        <option value="">{t("layoutEditor.edge.now")}</option>
+                        {Array.from({ length: 24 }, (_, h) => (
+                          <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {/* ⚠ A MODE, not a one-shot: icons are clicked in runs. While it is on,
+                      a click in the preview picks an icon instead of selecting a block. */}
+                  {advanced && (
+                    <button type="button" role="menuitemcheckbox" aria-checked={iconMode}
+                      className={`lay__dock-item${iconMode ? " is-on" : ""}`}
+                      title={t("layoutEditor.iconModeHint")}
+                      onClick={() => {
+                        const on = !iconMode;
+                        setIconMode(on);
+                        if (!on) setIconPick(null);
+                        previewRef.current?.contentWindow?.postMessage(
+                          { source: "xt-editor", type: "iconMode", on }, window.location.origin,
+                        );
+                      }}>
+                      <FontAwesomeIcon icon={faIcons} /> {t("layoutEditor.iconMode")}
+                      {iconMode && <FontAwesomeIcon icon={faCheck} className="lay__dock-check" />}
+                    </button>
+                  )}
+                  {/* The preview, in a tab of its own: `?__layout=draft` is what the
+                      frame itself loads. */}
+                  {advanced && (
+                    <a className="lay__dock-item" href={previewSrc} target="_blank" rel="noreferrer"
+                      title={previewSrc}>
+                      <FontAwesomeIcon icon={faArrowUpRightFromSquare} /> {t("layoutEditor.openPreview")}
+                    </a>
+                  )}
+                  {advanced && <code className="lay__preview-url">{previewSrc}</code>}
+                </div>
               )}
             </div>
-          </div>
-          ) : (
-          <div className="lay__props lay__props--theme">
-            <div className="lay__props-ident">
-              <span className="lay__props-icon" aria-hidden="true"><FontAwesomeIcon icon={faPalette} /></span>
-              <span className="lay__props-text">
-                <b>{t("layoutEditor.sections.themeTitle")}</b>
-                <span className="lay__props-path">{t("layoutEditor.sections.themeHint")}</span>
-              </span>
-            </div>
-            <div className="lay__props-body"><ThemeStyleFields /></div>
-          </div>
           )}
         </div>
       </div>
 
-      {/* The catalogue. Rendered last and fixed-position, so it is never clipped by
-          the rail's own scroll container the way an inline panel would be. */}
       <StudioTour open={tourOpen} hasSelection={!!selectedId} onClose={closeTour} />
 
+      {/* The catalogue, with pictures and descriptions. Fixed-position, so it is never
+          clipped by a popover's own scroll container. */}
       {browseTarget && (
         <BlockCatalogue
           templateKey={templateKey}

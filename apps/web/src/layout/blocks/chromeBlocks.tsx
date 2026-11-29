@@ -21,6 +21,7 @@ import { blockPropSchemas, blockTypesIn, HEADER_BAND_REGION, type BlockNode, typ
 import i18n from "i18next";
 import { registerBlock, type BlockProps } from "../blockRegistry";
 import { individuallyPlacedSlotIds } from "../slotBlocks";
+import { editingTemplate } from "../useLayout";
 import { LayoutRegion, useRenderedDocument } from "../LayoutRenderer";
 import { usePageBand } from "../siteFrame";
 import { slotRegistry } from "../../plugins/slotRegistry";
@@ -35,6 +36,7 @@ import { sectionBackground } from "./coreBlocks";
 import { isEditorPreview } from "../previewMode";
 import { useSiteConfig } from "../../hooks/useSiteConfig";
 import "./chromeBlocks.scss";
+import { USER_MENU_PARTS } from "../userMenuParts";
 import { MemberWidget } from "../../components/MembersOnly";
 
 const CHROME_HEADER = ["chrome.header"];
@@ -222,10 +224,28 @@ function NavbarBlock({ props, children }: BlockProps<{
   const pieces = (header?.children ?? []).flatMap((n) => n.type === "userMenu"
     ? [...(n.children ?? []).map((c) => ({ t: c.type, of: n.type })), { t: n.type, of: n.type }]
     : [{ t: n.type, of: n.type }]);
-  const carried = [...new Set(pieces
+  const carriedPieces = pieces
     .filter(({ t, of }) => CARRIED[t] && !own.has(t) && !own.has(of)
-      && (!mastheadShown || (!buttonsShown && ACCOUNT_TYPES.has(of))))
-    .map(({ t }) => t))];
+      && (!mastheadShown || (!buttonsShown && ACCOUNT_TYPES.has(of))));
+  const carried = [...new Set(carriedPieces.map(({ t }) => t))];
+  /*
+   * The account menu, when it is what came down. In the editor preview its pieces are
+   * wrapped in a stand-in carrying the MENU's identity: the menu is one sealed block,
+   * and with the masthead's buttons off this copy is the only place it is on screen —
+   * clicking the bell here has to select the menu, not the navbar it happens to sit in.
+   */
+  const menuNode = header?.children?.find((n) => n.type === "userMenu");
+  /*
+   * SMALL SCREENS (≤860px, where the hamburger shows): a menu that lives in the masthead
+   * comes down into this row anyway, at its right end beside search, and the masthead's
+   * pill is hidden (CSS). One row reads better on a phone than a pill floating over the
+   * band. Rendered always and shown by CSS, so no width is read in script.
+   */
+  const narrowCopy = buttonsShown && !!menuNode && !own.has("userMenu") && !carried.includes("userMenu")
+    ? [...(menuNode.children ?? []).map((c) => c.type), "userMenu"].filter((t) => CARRIED[t])
+    : [];
+  const fromMenu = new Set(carriedPieces.filter(({ of }) => of === "userMenu").map(({ t }) => t));
+  const standIn = isEditorPreview() && !!menuNode && fromMenu.size > 0 && !!header && !!doc;
 
   const accountLeft = props.accountAlign === "left";
   const classes = [
@@ -238,16 +258,45 @@ function NavbarBlock({ props, children }: BlockProps<{
   // On narrow screens these leave the bar for the hamburger menu (CSS hides them
   // here by `data-xt-carried`; the menu draws its own copies). The bell and the
   // account menu stay in the bar: they are what a member checks most.
-  const inMenu = carried.filter((t) => MENU_TYPES.has(t));
+  const inMenu = [...new Set([...carried, ...narrowCopy])].filter((t) => MENU_TYPES.has(t));
+  const item = (t: string) => <span key={t} className="pub-nav__carried-item" data-xt-carried={t}>{CARRIED[t]!()}</span>;
   const carriedGroup = carried.length > 0 && (
     <div className="pub-nav__carried">
-      {carried.map((t) => <span key={t} className="pub-nav__carried-item" data-xt-carried={t}>{CARRIED[t]!()}</span>)}
+      {standIn ? (
+        <>
+          {carried.filter((t) => !fromMenu.has(t)).map(item)}
+          {/* Shaped like a renderer wrapper (contents + one real box), which is what
+              the bridge measures a block by. */}
+          <div style={{ display: "contents" }}
+            data-xt-block={menuNode!.id} data-xt-type="userMenu" data-xt-parent={header!.id}
+            data-xt-region="header" data-xt-template={doc!.templateKey}
+            // Draggable like the menu itself while the header is the open document:
+            // dropping it in the masthead or the navbar moves it there for real.
+            {...((editingTemplate() ?? doc!.templateKey) === doc!.templateKey ? { "data-xt-drag": "1" } : {})}>
+            <div className="pub-nav__carried pub-nav__carried--menu">
+              {carried.filter((t) => fromMenu.has(t)).map(item)}
+            </div>
+          </div>
+        </>
+      ) : carried.map(item)}
     </div>
   );
   const menu = (
     <NavMobileMenu tools={inMenu.filter((t) => t !== "search").length > 0
       ? inMenu.filter((t) => t !== "search").map((t) => <span key={t} className="pub-nav__sheet-tool">{CARRIED[t]!()}</span>)
       : undefined} />
+  );
+  const narrowGroup = narrowCopy.length > 0 && (
+    <div className="pub-nav__carried pub-nav__carried--narrow">
+      {isEditorPreview() && menuNode && header && doc ? (
+        // The same stand-in as above: in the editor this copy IS the menu.
+        <div style={{ display: "contents" }}
+          data-xt-block={menuNode.id} data-xt-type="userMenu" data-xt-parent={header.id}
+          data-xt-region="header" data-xt-template={doc.templateKey}>
+          <div className="pub-nav__carried pub-nav__carried--menu">{narrowCopy.map(item)}</div>
+        </div>
+      ) : narrowCopy.map(item)}
+    </div>
   );
   const kids = Children.toArray(children);
   const logoKids = kids.filter((c) => childNode(c)?.type === "logo");
@@ -259,6 +308,7 @@ function NavbarBlock({ props, children }: BlockProps<{
         {needLogo && <NavLogo showWordmark />}
         {/* Account menu on the left: straight after the logo, before the links. */}
         {accountLeft ? <>{logoKids}{carriedGroup}{otherKids}</> : <>{children}{carriedGroup}</>}
+        {narrowGroup}
         {menu}
       </div>
     </nav>
@@ -314,28 +364,30 @@ function BellBlock({ icon }: { icon?: string } = {}) {
 registerBlock({
   type:   "modTool",
   schema: blockPropSchemas.modTool,
-  editorMeta: { label: "Moderation tool", category: "content", allowedTemplates: CHROME_HEADER },
+  // A PART of the account menu (switched in its settings), not placed on its own any
+  // more; still renders wherever a stored header has one.
+  editorMeta: { label: "Moderation tool", category: "content", allowedTemplates: CHROME_HEADER, retired: true },
   component: ({ props }: BlockProps<{ icon?: string }>) => <NavModTool icon={props.icon} />,
 });
 
 registerBlock({
   type:   "notifications",
   schema: blockPropSchemas.notifications,
-  editorMeta: { label: "Notification bell", category: "content", allowedTemplates: CHROME_HEADER },
+  editorMeta: { label: "Notification bell", category: "content", allowedTemplates: CHROME_HEADER, retired: true },
   component: ({ props }: BlockProps<{ icon?: string }>) => <BellBlock icon={props.icon} />,
 });
 
 registerBlock({
   type:   "adminLink",
   schema: blockPropSchemas.adminLink,
-  editorMeta: { label: "Admin panel link", category: "content", allowedTemplates: CHROME_HEADER },
+  editorMeta: { label: "Admin panel link", category: "content", allowedTemplates: CHROME_HEADER, retired: true },
   component: () => <NavAdminLink />,
 });
 
 registerBlock({
   type:   "headerWidgets",
   schema: blockPropSchemas.headerWidgets,
-  editorMeta: { label: "Plugin icons", category: "plugin", allowedTemplates: CHROME_HEADER },
+  editorMeta: { label: "Plugin icons", category: "plugin", allowedTemplates: CHROME_HEADER, retired: true },
   // Compatibility path: renders every `registerHeaderWidget` in one place, so
   // plugins that already inject a navbar item (messaging's inbox bell) keep
   // working untouched.
@@ -366,11 +418,18 @@ registerBlock({
  * with the avatar last, so the menu is one block to place, not six siblings that
  * happened to share the masthead's pill. A guest sees whatever of them is for guests
  * (search), then Log in.
+ *
+ * SEALED (user decision 2026-11-07): the editor treats the whole cluster as ONE block.
+ * Clicking the bell or a plugin's icon selects the menu; its settings switch the
+ * parts on and off (`USER_MENU_PARTS`). Stored as children all the same, so every saved
+ * header and theme package renders unchanged.
  */
 registerBlock({
   type:      "userMenu",
   schema:    blockPropSchemas.userMenu,
   container: true,
+  sealed:    true,
+  childTypes: [...USER_MENU_PARTS],
   editorMeta: { label: "Account menu", category: "content", allowedTemplates: CHROME_HEADER },
   component: ({ children }) => (
     <div className="xt-account">

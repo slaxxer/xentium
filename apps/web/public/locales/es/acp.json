@@ -4336,11 +4336,11 @@
       },
       "panel": {
         "title": "Sus ajustes están a la derecha",
-        "body": "Cambia los ajustes, elige las columnas de una sección o decide quién ve un bloque. Sin nada seleccionado, este lado muestra tu tema. Ctrl+Z lo deshace todo."
+        "body": "Haz clic en un bloque y sus ajustes se abren aquí: su contenido, su aspecto y quién lo ve. Mover, copiar y quitar están en el propio bloque. Haz clic en un espacio vacío para cerrar. Ctrl+Z lo deshace todo."
       },
       "add": {
         "title": "Construye con secciones",
-        "body": "Una página es una pila de secciones. Arrastra una sección lista entre dos secciones y luego arrastra bloques a sus columnas. Al arrastrar, una línea marca cada sitio donde puede ir."
+        "body": "Una página es una pila de secciones. Pulsa + para añadir una sección lista o un bloque: arrástralo a la página o haz clic para añadirlo después de lo que seleccionaste. Al arrastrar, una línea marca cada sitio donde puede ir."
       },
       "mode": {
         "title": "Mira lo que cambiaste",
@@ -4400,6 +4400,29 @@
       "themeHint": "Se aplica a todas las páginas. Haz clic en algo de la página para cambiar solo eso.",
       "fixedText": "Has escrito sobre el texto traducido, así que ahora este texto es igual en todos los idiomas.",
       "useTranslated": "Volver a usar el texto traducido"
+    },
+    "draftSaved": "Borrador guardado",
+    "resetPage": "Restablecer página",
+    "tools": {
+      "label": "Herramientas",
+      "add": "Añadir una sección o un bloque",
+      "outline": "Esquema de la página"
+    },
+    "addSearch": "Buscar secciones y bloques",
+    "inspector": {
+      "content": "Contenido",
+      "look": "Aspecto",
+      "visibility": "Visibilidad",
+      "tip": "Consejo: haz doble clic en un texto de la página para escribir encima.",
+      "position": "{{n}} de {{total}}"
+    },
+    "moreView": "Más opciones de vista",
+    "zoomLabel": "Zoom",
+    "zones": {
+      "header": "Cabecera",
+      "navbar": "Barra de navegación",
+      "body": "Página",
+      "footer": "Pie de página"
     }
   },
   "groups": {
@@ -5217,7 +5240,29 @@
     "smallLogoHint": "Útil cuando la cabecera ya se ha desplazado.",
     "smallLogoForced": "Siempre activo mientras la cabecera esté oculta.",
     "right": "Derecha",
-    "accountMenu": "Menú de cuenta"
+    "accountMenu": "Menú de cuenta",
+    "userMenu": {
+      "parts": "Qué muestra el menú de cuenta",
+      "partsHint": "El menú es un solo bloque: haz clic en cualquiera de sus iconos en la página para llegar aquí. El avatar va siempre al final.",
+      "part": {
+        "modTool": "Herramienta de moderación",
+        "notifications": "Campana de notificaciones",
+        "headerWidgets": "Iconos de complementos",
+        "adminLink": "Enlace al panel de administración",
+        "search": "Búsqueda"
+      },
+      "hint": {
+        "modTool": "Solo la ven los moderadores.",
+        "notifications": "Solo para miembros.",
+        "adminLink": "Solo lo ve el equipo con acceso de administración.",
+        "search": "Para todos, también invitados."
+      },
+      "pluginList": "De tus complementos: {{names}}",
+      "noPlugins": "Ahora mismo ningún complemento añade un icono aquí.",
+      "icon": "Cambiar el icono"
+    },
+    "accountIn": "El menú de cuenta está en",
+    "accountInHint": "También puedes arrastrarlo en la página. Se muestra donde lo colocas."
   },
   "studio": {
     "title": "Theme Studio",
@@ -5251,7 +5296,9 @@
     "resetCancel": "Cancelar",
     "resetStaged": "Valores predeterminados en borrador. Revisa la vista previa y publica.",
     "resetNothing": "Este tema ya está como viene.",
-    "coreName": "Core"
+    "coreName": "Core",
+    "back": "Volver a Temas",
+    "more": "Más acciones"
   },
   "savebar": {
     "region": "Cambios sin guardar",

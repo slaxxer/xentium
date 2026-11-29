@@ -4336,11 +4336,11 @@
       },
       "panel": {
         "title": "Ses réglages sont à droite",
-        "body": "Modifiez les réglages, choisissez les colonnes d'une section ou qui voit un bloc. Sans sélection, ce côté affiche votre thème. Ctrl+Z annule tout."
+        "body": "Cliquez sur un bloc et ses réglages s'ouvrent ici : son contenu, son apparence et qui le voit. Déplacer, copier et supprimer se font sur le bloc lui-même. Cliquez dans le vide pour fermer. Ctrl+Z annule tout."
       },
       "add": {
         "title": "Construire avec des sections",
-        "body": "Une page est une pile de sections. Glissez une section toute prête entre deux sections, puis glissez des blocs dans ses colonnes. Pendant le glisser, une ligne montre chaque endroit possible."
+        "body": "Une page est une pile de sections. Appuyez sur + pour ajouter une section toute prête ou un bloc : glissez-le sur la page, ou cliquez pour l'ajouter après la sélection. Pendant le glisser, une ligne montre chaque endroit possible."
       },
       "mode": {
         "title": "Voyez ce que vous avez changé",
@@ -4400,6 +4400,29 @@
       "themeHint": "S'applique à toutes les pages. Cliquez sur un élément de la page pour ne modifier que lui.",
       "fixedText": "Vous avez remplacé le texte traduit : ce texte est maintenant le même dans toutes les langues.",
       "useTranslated": "Utiliser à nouveau le texte traduit"
+    },
+    "draftSaved": "Brouillon enregistré",
+    "resetPage": "Réinitialiser la page",
+    "tools": {
+      "label": "Outils",
+      "add": "Ajouter une section ou un bloc",
+      "outline": "Plan de la page"
+    },
+    "addSearch": "Rechercher des sections et des blocs",
+    "inspector": {
+      "content": "Contenu",
+      "look": "Apparence",
+      "visibility": "Visibilité",
+      "tip": "Astuce : double-cliquez sur un texte de la page pour le réécrire.",
+      "position": "{{n}} sur {{total}}"
+    },
+    "moreView": "Plus d'options d'affichage",
+    "zoomLabel": "Zoom",
+    "zones": {
+      "header": "En-tête",
+      "navbar": "Barre de navigation",
+      "body": "Page",
+      "footer": "Pied de page"
     }
   },
   "groups": {
@@ -5217,7 +5240,29 @@
     "smallLogoHint": "Utile une fois le bandeau défilé.",
     "smallLogoForced": "Toujours actif tant que le bandeau est masqué.",
     "right": "Droite",
-    "accountMenu": "Menu du compte"
+    "accountMenu": "Menu du compte",
+    "userMenu": {
+      "parts": "Ce qu'affiche le menu du compte",
+      "partsHint": "Le menu est un seul bloc : cliquez sur l'une de ses icônes sur la page pour revenir ici. L'avatar est toujours en dernier.",
+      "part": {
+        "modTool": "Outil de modération",
+        "notifications": "Cloche des notifications",
+        "headerWidgets": "Icônes des extensions",
+        "adminLink": "Lien vers l'administration",
+        "search": "Recherche"
+      },
+      "hint": {
+        "modTool": "Visible uniquement par les modérateurs.",
+        "notifications": "Membres uniquement.",
+        "adminLink": "Visible uniquement par l'équipe avec accès admin.",
+        "search": "Pour tout le monde, invités compris."
+      },
+      "pluginList": "De vos extensions : {{names}}",
+      "noPlugins": "Aucune extension n'ajoute d'icône ici pour le moment.",
+      "icon": "Changer l'icône"
+    },
+    "accountIn": "Le menu du compte se trouve dans",
+    "accountInHint": "Vous pouvez aussi le glisser sur la page. Il s'affiche là où il se trouve."
   },
   "studio": {
     "title": "Theme Studio",
@@ -5251,7 +5296,9 @@
     "resetCancel": "Annuler",
     "resetStaged": "Valeurs par défaut en brouillon. Vérifiez l'aperçu, puis publiez.",
     "resetNothing": "Ce thème est déjà tel qu'il est livré.",
-    "coreName": "Core"
+    "coreName": "Core",
+    "back": "Retour aux thèmes",
+    "more": "Plus d'actions"
   },
   "savebar": {
     "region": "Modifications non enregistrées",

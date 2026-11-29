@@ -83,12 +83,15 @@ describe("a block is derived per contribution", () => {
 });
 
 describe("scoping", () => {
-  it("offers a header widget only on chrome.header", () => {
-    // It is chrome; there is no page context for it to read.
-    expect(listPlaceableBlocks("chrome.header").map((b) => b.type))
-      .toContain(slotBlockType("headerWidget", BELL));
-    expect(listPlaceableBlocks("home").map((b) => b.type))
-      .not.toContain(slotBlockType("headerWidget", BELL));
+  it("never offers a header widget on its own: the account menu draws it", () => {
+    // The account menu is one sealed block (2026-11-07); a plugin's header icon is its
+    // "Add-on icons" part. The block still exists, so a stored header that placed one
+    // keeps rendering it.
+    for (const template of ["chrome.header", "home"]) {
+      expect(listPlaceableBlocks(template).map((b) => b.type), template)
+        .not.toContain(slotBlockType("headerWidget", BELL));
+    }
+    expect(getBlock(slotBlockType("headerWidget", BELL))).toBeDefined();
   });
 
   it("offers a layout widget on any page template", () => {

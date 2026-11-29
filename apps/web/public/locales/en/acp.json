@@ -4463,11 +4463,11 @@
       },
       "panel": {
         "title": "Its settings are on the right",
-        "body": "Change the settings, pick a section's columns, or say who sees a block. With nothing selected, this side shows your theme. Ctrl+Z undoes anything."
+        "body": "Click a block and its settings open here: its content, its look, and who sees it. Moving, copying and removing are on the block itself. Click empty space to close. Ctrl+Z undoes anything."
       },
       "add": {
         "title": "Build with sections",
-        "body": "A page is a stack of sections. Drag a ready-made section between two sections, then drag blocks into its columns. While you drag, every place it can go shows a line."
+        "body": "A page is a stack of sections. Press + to add a ready-made section or a block: drag it onto the page, or click it to add it after what you selected. While you drag, every place it can go shows a line."
       },
       "mode": {
         "title": "See what you changed",
@@ -4527,6 +4527,29 @@
       "themeHint": "Applies to every page. Click something on the page to change just that.",
       "fixedText": "You typed over the translated text, so this text is now the same in every language.",
       "useTranslated": "Use the translated text again"
+    },
+    "draftSaved": "Draft saved",
+    "resetPage": "Reset page",
+    "tools": {
+      "label": "Tools",
+      "add": "Add a section or block",
+      "outline": "Page outline"
+    },
+    "addSearch": "Search sections and blocks",
+    "inspector": {
+      "content": "Content",
+      "look": "Look",
+      "visibility": "Visibility",
+      "tip": "Tip: double-click text on the page to type over it.",
+      "position": "{{n}} of {{total}}"
+    },
+    "moreView": "More view options",
+    "zoomLabel": "Zoom",
+    "zones": {
+      "header": "Header",
+      "navbar": "Navbar",
+      "body": "Page",
+      "footer": "Footer"
     }
   },
   "groups": {
@@ -5344,7 +5367,29 @@
     "smallLogoHint": "Useful once the masthead has scrolled away.",
     "smallLogoForced": "Always on while the masthead is hidden.",
     "right": "Right",
-    "accountMenu": "Account menu"
+    "accountMenu": "Account menu",
+    "userMenu": {
+      "parts": "What the account menu shows",
+      "partsHint": "The menu is one block: click any of its icons on the page to get here. The avatar is always last.",
+      "part": {
+        "modTool": "Moderation tool",
+        "notifications": "Notification bell",
+        "headerWidgets": "Add-on icons",
+        "adminLink": "Admin panel link",
+        "search": "Search"
+      },
+      "hint": {
+        "modTool": "Only moderators see it.",
+        "notifications": "Members only.",
+        "adminLink": "Only staff with admin access see it.",
+        "search": "For everyone, guests too."
+      },
+      "pluginList": "From your add-ons: {{names}}",
+      "noPlugins": "No add-on adds an icon here right now.",
+      "icon": "Change the icon"
+    },
+    "accountIn": "Account menu sits in",
+    "accountInHint": "Drag it on the page to move it, too. Where it sits is where it shows."
   },
   "studio": {
     "title": "Theme Studio",
@@ -5378,7 +5423,9 @@
     "resetCancel": "Cancel",
     "resetStaged": "Defaults staged. Check the preview, then Publish.",
     "resetNothing": "This theme is already as it ships.",
-    "coreName": "Core"
+    "coreName": "Core",
+    "back": "Back to Themes",
+    "more": "More actions"
   },
   "savebar": {
     "region": "Unsaved changes",

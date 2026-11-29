@@ -11,12 +11,17 @@ import { useTranslation } from "react-i18next";
 import { BLOCK_DRAG_TYPE } from "./BlockLibrary";
 import { PRESET_LAYOUT, SECTION_LAYOUTS, SECTION_PRESETS, type SectionPreset } from "../../../layout/sections";
 
-export function SectionPresets({ onPick, onDragStart, onDragEnd }: {
+export function SectionPresets({ onPick, onDragStart, onDragEnd, query = "" }: {
   onPick: (preset: SectionPreset) => void;
   onDragStart: (preset: SectionPreset) => void;
   onDragEnd: () => void;
+  /** Filters by name (the Add popover's one search field). Nothing matching = nothing drawn. */
+  query?: string;
 }) {
   const { t } = useTranslation("acp", { keyPrefix: "layoutEditor.sections" });
+  const q = query.trim().toLowerCase();
+  const presets = SECTION_PRESETS.filter((p) => !q || t(`preset.${p}`).toLowerCase().includes(q));
+  if (presets.length === 0) return null;
 
   const dragStart = (e: DragEvent<HTMLButtonElement>, preset: SectionPreset) => {
     e.dataTransfer.setData(BLOCK_DRAG_TYPE, "section");
@@ -29,7 +34,7 @@ export function SectionPresets({ onPick, onDragStart, onDragEnd }: {
     <div className="lay-sec">
       <div className="lay-sec__head">{t("title")}</div>
       <div className="lay-sec__grid">
-        {SECTION_PRESETS.map((p) => (
+        {presets.map((p) => (
           <button key={p} type="button" className="lay-sec__tile" draggable
             onDragStart={(e) => dragStart(e, p)} onDragEnd={onDragEnd} onClick={() => onPick(p)}>
             <span className={`lay-sec__shape${p === "callToAction" ? " is-accent" : ""}`} aria-hidden="true">

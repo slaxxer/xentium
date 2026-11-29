@@ -57,7 +57,7 @@
  */
 
 import type { AudienceView, LayoutDocument, TemplateKey } from "@xentium/contracts";
-import { acceptsChild } from "./blockRegistry";
+import { acceptsChild, isSealed } from "./blockRegistry";
 import { shortcutFor } from "./editorShortcuts";
 import { setLivePreviewDocument, setPreviewAudience } from "./useLayout";
 import { setLivePreviewFrame } from "./siteFrame";
@@ -73,12 +73,21 @@ let iconMode = false;
 const OVERLAY_ID = "xt-preview-overlay";
 const TOKENS_ID = "xt-preview-tokens";
 const LABEL_ID = "xt-preview-label";
+const TOOLS_ID = "xt-preview-tools";
 const LINE_ID = "xt-preview-dropline";
 const ZONE_ID = "xt-preview-dropzone";
 const PLUS_ID = "xt-preview-plus";
 const MARK_ID = "xt-preview-insertmark";
 const SPOTS_ID = "xt-preview-spots";
 const CHANGES_ID = "xt-preview-changes";
+const ZONES_ID = "xt-preview-zones";
+
+/**
+ * The page's plain AREAS, outlined and named in the editor: the masthead, the navbar,
+ * the page itself and the footer. Every block lives in one of them, and while dragging
+ * they say where a drop can go. The chrome ones are blocks, so their name selects them.
+ */
+const ZONE_TYPES = ["header", "navbar", "footer"] as const;
 
 /** Types that are SECTIONS to the editor: they only ever go between sections. */
 const SECTION_TYPES = new Set(["section", "columns"]);
@@ -195,10 +204,10 @@ export function nearestSpot(spots: DropSpot[], px: number, py: number): DropSpot
 
 /** The chip's glyphs. Constant SVG, so setting them as markup injects nothing. */
 const GLYPH = {
-  up:   '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
-  down: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
-  duplicate: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/></svg>',
-  remove: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  up:   '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
+  duplicate: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/></svg>',
+  remove: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
 } as const;
 
 type Msg =
@@ -303,8 +312,12 @@ const allWrappers = (): HTMLElement[] =>
 
 /** Looked up by scanning rather than by selector: a block id comes from a stored
  *  document, so it is not guaranteed to be safe to interpolate into one. */
-const wrapperById = (id: string): HTMLElement | null =>
-  allWrappers().find((el) => el.dataset.xtBlock === id) ?? null;
+const wrapperById = (id: string): HTMLElement | null => {
+  // A block can be drawn twice (the account menu: in the masthead, and in the navbar
+  // on small screens), one copy hidden by CSS. The one on screen is the one to frame.
+  const all = allWrappers().filter((el) => el.dataset.xtBlock === id);
+  return all.find((el) => !!boxOf(el)) ?? all[0] ?? null;
+};
 
 /**
  * A drop parent's direct children.
@@ -363,11 +376,16 @@ function reopenTrigger(): () => void {
 export function installPreviewBridge(): () => void {
   const overlay = ensure(OVERLAY_ID, "xt-preview-overlay");
   const label = ensure(LABEL_ID, "xt-preview-label");
+  /** The selected block's own actions, at its top-right corner (Theme Studio 1b). */
+  const tools = ensure(TOOLS_ID, "xt-preview-tools");
   const line = ensure(LINE_ID, "xt-preview-dropline");
   const zone = ensure(ZONE_ID, "xt-preview-dropzone");
   const mark = ensure(MARK_ID, "xt-preview-insertmark");
   const spotLayer = ensure(SPOTS_ID, "xt-preview-spots");
   const changeLayer = ensure(CHANGES_ID, "xt-preview-changes");
+  const zoneLayer = ensure(ZONES_ID, "xt-preview-zones");
+  /** What to call each area, in the admin's language (sent with `labels`). */
+  let zoneLabels: Record<string, string> = {};
   const plus = (() => {
     let el = document.getElementById(PLUS_ID) as HTMLButtonElement | null;
     if (!el) {
@@ -430,13 +448,25 @@ export function installPreviewBridge(): () => void {
   /** The block the `+` currently belongs to. */
   let plusFor: string | null = null;
 
-  const wrapperFrom = (target: EventTarget | null): HTMLElement | null =>
-    (target as Element | null)?.closest?.("[data-xt-block]") as HTMLElement | null;
+  /**
+   * The block a pointer is on. A part of a SEALED block (the account menu's bell, its
+   * plugin icons) answers with the sealed block itself: the editor treats the whole
+   * menu as one block, so hovering, selecting and dragging all reach the menu.
+   */
+  const wrapperFrom = (target: EventTarget | null): HTMLElement | null => {
+    let w = (target as Element | null)?.closest?.("[data-xt-block]") as HTMLElement | null;
+    for (let up = w?.parentElement?.closest<HTMLElement>("[data-xt-block]"); up;
+      up = up.parentElement?.closest<HTMLElement>("[data-xt-block]")) {
+      if (isSealed(up.dataset.xtType)) w = up;
+    }
+    return w;
+  };
 
   function frame(wrapper: HTMLElement | null, selected: boolean) {
-    if (!wrapper) { overlay.style.display = "none"; label.style.display = "none"; return; }
+    const hide = () => { overlay.style.display = "none"; label.style.display = "none"; tools.style.display = "none"; };
+    if (!wrapper) { hide(); return; }
     const rect = boxOf(wrapper);
-    if (!rect) { overlay.style.display = "none"; label.style.display = "none"; return; }
+    if (!rect) { hide(); return; }
     overlay.style.display = "block";
     overlay.classList.toggle("is-selected", selected);
     Object.assign(overlay.style, {
@@ -446,9 +476,20 @@ export function installPreviewBridge(): () => void {
       height: `${rect.height}px`,
     });
     drawLabel(wrapper, selected);
+    // A block at the very top of the page (the site header) has no room above it:
+    // its name and toolbar go under it instead of being cut off by the frame's edge.
+    const top = rect.top + window.scrollY;
+    const below = top < 30;
+    label.classList.toggle("is-below", below);
     Object.assign(label.style, {
-      top:  `${rect.top + window.scrollY}px`,
+      top:  `${below ? rect.bottom + window.scrollY : top}px`,
       left: `${rect.left + window.scrollX}px`,
+    });
+    // Straddles the block's top edge at its right end; the stylesheet pulls it back by
+    // its own width, so it never needs measuring here.
+    Object.assign(tools.style, {
+      top:  `${below ? rect.bottom + window.scrollY + 6 : top - 22}px`,
+      left: `${rect.right + window.scrollX}px`,
     });
   }
 
@@ -472,6 +513,8 @@ export function installPreviewBridge(): () => void {
     label.style.display = "inline-flex";
     label.classList.toggle("is-selected", selected);
     label.replaceChildren();
+    tools.replaceChildren();
+    tools.style.display = "none";
 
     if (!selected) {
       label.style.pointerEvents = "none";
@@ -534,7 +577,7 @@ export function installPreviewBridge(): () => void {
     const action = (kind: "up" | "down" | "duplicate" | "remove", onClick: () => void, enabled = true) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "xt-preview-label__act";
+      b.className = "xt-preview-tools__act";
       b.innerHTML = GLYPH[kind];
       const name = chipLabels[kind] ?? kind;
       b.title = name;
@@ -549,15 +592,22 @@ export function installPreviewBridge(): () => void {
       return b;
     };
 
-    const gap = document.createElement("span");
-    gap.className = "xt-preview-label__gap";
-    label.append(gap);
-    label.append(action("up", () => post({ source: "xt-preview", type: "nudge", id, delta: -1 }), canUp));
-    label.append(action("down", () => post({ source: "xt-preview", type: "nudge", id, delta: 1 }), canDown));
-    label.append(action("duplicate", () => post({ source: "xt-preview", type: "duplicate", id })));
-    // Required blocks are moved, never removed — the editor refuses it, so the chip
-    // must not offer it.
-    if (selectedRemovable) label.append(action("remove", () => post({ source: "xt-preview", type: "remove", id })));
+    // The actions sit apart from the name, on the block's other corner: the name says
+    // WHAT is selected, the toolbar what can be done to it.
+    tools.style.display = "inline-flex";
+    tools.append(action("up", () => post({ source: "xt-preview", type: "nudge", id, delta: -1 }), canUp));
+    tools.append(action("down", () => post({ source: "xt-preview", type: "nudge", id, delta: 1 }), canDown));
+    tools.append(action("duplicate", () => post({ source: "xt-preview", type: "duplicate", id })));
+    // Required blocks are moved, never removed — the editor refuses it, so the
+    // toolbar must not offer it.
+    if (selectedRemovable) {
+      const sep = document.createElement("span");
+      sep.className = "xt-preview-tools__sep";
+      tools.append(sep);
+      const rm = action("remove", () => post({ source: "xt-preview", type: "remove", id }));
+      rm.classList.add("is-danger");
+      tools.append(rm);
+    }
   }
 
   const redraw = () => {
@@ -566,6 +616,7 @@ export function installPreviewBridge(): () => void {
     drawPlus();
     drawMark();
     drawChanges();
+    drawZones();
     reportBounds();
   };
 
@@ -595,6 +646,53 @@ export function installPreviewBridge(): () => void {
     }
   }
 
+  /** The page's areas: a dashed outline and a name each (see ZONE_TYPES). */
+  function drawZones() {
+    zoneLayer.replaceChildren();
+    if (!zoneLabels.body) return; // not told the words yet: an editor that has not asked
+    zoneLayer.classList.toggle("is-dragging", !!dragId || !!newType);
+    const draw = (r: { left: number; top: number; width: number; height: number }, name: string,
+      select?: { id: string; template: string }) => {
+      const box = document.createElement("div");
+      box.className = "xt-preview-zone";
+      Object.assign(box.style, {
+        top: `${r.top + window.scrollY}px`, left: `${r.left + window.scrollX}px`,
+        width: `${r.width}px`, height: `${r.height}px`,
+      });
+      const tag = document.createElement(select ? "button" : "span");
+      tag.className = "xt-preview-zone__name";
+      tag.textContent = name;
+      if (select) {
+        (tag as HTMLButtonElement).type = "button";
+        tag.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          selectedId = select.id;
+          post({ source: "xt-preview", type: "select", id: select.id, templateKey: select.template || undefined });
+          redraw();
+        });
+      }
+      box.append(tag);
+      zoneLayer.append(box);
+    };
+    for (const type of ZONE_TYPES) {
+      for (const w of document.querySelectorAll<HTMLElement>(`[data-xt-type="${type}"]`)) {
+        const r = boxOf(w);
+        if (r) draw(r, zoneLabels[type] ?? type, { id: w.dataset.xtBlock ?? "", template: w.dataset.xtTemplate ?? "" });
+      }
+    }
+    // The page: every region of the page's own document, as one area.
+    const regions = [...document.querySelectorAll<HTMLElement>("[data-xt-region]:not([data-xt-block])")]
+      .filter((el) => !(el.dataset.xtTemplate ?? "").startsWith("chrome."))
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0);
+    if (regions.length) {
+      const left = Math.min(...regions.map((r) => r.left)), top = Math.min(...regions.map((r) => r.top));
+      const right = Math.max(...regions.map((r) => r.right)), bottom = Math.max(...regions.map((r) => r.bottom));
+      draw({ left, top, width: right - left, height: bottom - top }, zoneLabels.body);
+    }
+  }
+
   /** The faint lines and boxes of every spot the current drag can land on. */
   function drawSpots() {
     spotLayer.replaceChildren();
@@ -619,6 +717,7 @@ export function installPreviewBridge(): () => void {
     spots = type ? collectDropSpots(type, dragged, openTemplate) : [];
     drop = null;
     drawSpots();
+    drawZones();
   }
 
   /**
@@ -712,7 +811,12 @@ export function installPreviewBridge(): () => void {
   const onOver = (e: MouseEvent) => {
     // Moving onto the `+` must not count as leaving the block it belongs to.
     if (e.target === plus) return;
-    const w = wrapperFrom(e.target);
+    // Over the selection's own name or toolbar: keep showing the selection.
+    if (label.contains(e.target as Node) || tools.contains(e.target as Node)) return;
+    let w = wrapperFrom(e.target);
+    // The selected block is already framed; hovering it must not swap its toolbar for
+    // the hover chip, or the pointer could never reach the toolbar.
+    if (w && selectedId && w.dataset.xtBlock === selectedId) w = null;
     if (w === hovered) return;
     hovered = w;
     // Draggable only where a drag can land: moving a block rewrites the tree the
@@ -970,9 +1074,10 @@ export function installPreviewBridge(): () => void {
     const data = e.data as { source?: string; type?: string; id?: string | null };
     if (data?.source !== "xt-editor") return;
     if (data.type === "labels") {
-      const d = e.data as { audience?: Record<string, string>; chip?: Record<string, string> };
+      const d = e.data as { audience?: Record<string, string>; chip?: Record<string, string>; zones?: Record<string, string> };
       audienceLabels = d.audience ?? {};
       chipLabels = d.chip ?? {};
+      zoneLabels = d.zones ?? {};
       // What an empty section or column says on the page; CSS draws it (coreBlocks.scss).
       document.documentElement.style.setProperty("--xt-empty-label", JSON.stringify(chipLabels.empty ?? ""));
       redraw();
@@ -1026,6 +1131,9 @@ export function installPreviewBridge(): () => void {
       crumbs = d.crumbs ?? [];
       canUp = d.canUp === true;
       canDown = d.canDown === true;
+      // The pointer is usually still on what was just clicked: that hover would hide the
+      // selection's name and toolbar until the mouse moved.
+      if (hovered && hovered.dataset.xtBlock === selectedId) hovered = null;
       redraw();
     }
 
@@ -1149,7 +1257,7 @@ export function installPreviewBridge(): () => void {
     window.removeEventListener("scroll", onScroll, true);
     window.removeEventListener("resize", redraw);
     endInline(false);
-    overlay.remove(); label.remove(); line.remove(); zone.remove(); mark.remove(); plus.remove();
+    overlay.remove(); label.remove(); tools.remove(); zoneLayer.remove(); line.remove(); zone.remove(); mark.remove(); plus.remove();
     spotLayer.remove(); changeLayer.remove();
     document.documentElement.classList.remove("xt-dragging");
     delete document.documentElement.dataset.xtEditor;

@@ -4336,11 +4336,11 @@
       },
       "panel": {
         "title": "Die Einstellungen stehen rechts",
-        "body": "Ändere die Einstellungen, wähle die Spalten eines Abschnitts oder lege fest, wer einen Block sieht. Ist nichts ausgewählt, zeigt diese Seite dein Theme. Strg+Z macht alles rückgängig."
+        "body": "Klick einen Block an, und seine Einstellungen öffnen sich hier: Inhalt, Aussehen und wer ihn sieht. Verschieben, Kopieren und Entfernen findest du direkt am Block. Ein Klick auf eine freie Fläche schließt. Strg+Z macht alles rückgängig."
       },
       "add": {
         "title": "Mit Abschnitten bauen",
-        "body": "Eine Seite ist ein Stapel von Abschnitten. Zieh einen fertigen Abschnitt zwischen zwei Abschnitte und dann Blöcke in seine Spalten. Beim Ziehen zeigt eine Linie jeden Platz, an den er passt."
+        "body": "Eine Seite ist ein Stapel von Abschnitten. Mit + fügst du einen fertigen Abschnitt oder einen Block hinzu: Zieh ihn auf die Seite oder klick ihn an, dann kommt er hinter deine Auswahl. Beim Ziehen zeigt eine Linie jeden Platz, an den er passt."
       },
       "mode": {
         "title": "Sieh, was du geändert hast",
@@ -4400,6 +4400,29 @@
       "themeHint": "Gilt für jede Seite. Klicke etwas auf der Seite an, um nur das zu ändern.",
       "fixedText": "Du hast den übersetzten Text überschrieben, daher ist dieser Text jetzt in jeder Sprache gleich.",
       "useTranslated": "Wieder den übersetzten Text verwenden"
+    },
+    "draftSaved": "Entwurf gespeichert",
+    "resetPage": "Seite zurücksetzen",
+    "tools": {
+      "label": "Werkzeuge",
+      "add": "Abschnitt oder Block hinzufügen",
+      "outline": "Seitengliederung"
+    },
+    "addSearch": "Abschnitte und Blöcke suchen",
+    "inspector": {
+      "content": "Inhalt",
+      "look": "Aussehen",
+      "visibility": "Sichtbarkeit",
+      "tip": "Tipp: Doppelklicke Text auf der Seite, um ihn direkt zu überschreiben.",
+      "position": "{{n}} von {{total}}"
+    },
+    "moreView": "Weitere Ansichtsoptionen",
+    "zoomLabel": "Zoom",
+    "zones": {
+      "header": "Kopfbereich",
+      "navbar": "Navigationsleiste",
+      "body": "Seite",
+      "footer": "Fußzeile"
     }
   },
   "groups": {
@@ -5217,7 +5240,29 @@
     "smallLogoHint": "Praktisch, sobald der Kopfbereich weggescrollt ist.",
     "smallLogoForced": "Immer an, solange der Kopfbereich ausgeblendet ist.",
     "right": "Rechts",
-    "accountMenu": "Benutzermenü"
+    "accountMenu": "Benutzermenü",
+    "userMenu": {
+      "parts": "Was das Kontomenü zeigt",
+      "partsHint": "Das Menü ist ein Block: Klick eines seiner Symbole auf der Seite an, um hierher zu kommen. Der Avatar steht immer am Ende.",
+      "part": {
+        "modTool": "Moderationswerkzeug",
+        "notifications": "Benachrichtigungsglocke",
+        "headerWidgets": "Symbole von Add-ons",
+        "adminLink": "Link zum Admin-Bereich",
+        "search": "Suche"
+      },
+      "hint": {
+        "modTool": "Nur Moderatoren sehen es.",
+        "notifications": "Nur für Mitglieder.",
+        "adminLink": "Nur Team-Mitglieder mit Admin-Zugang sehen ihn.",
+        "search": "Für alle, auch Gäste."
+      },
+      "pluginList": "Von deinen Add-ons: {{names}}",
+      "noPlugins": "Gerade fügt kein Add-on hier ein Symbol hinzu.",
+      "icon": "Symbol ändern"
+    },
+    "accountIn": "Kontomenü sitzt in",
+    "accountInHint": "Du kannst es auch auf der Seite ziehen. Wo es sitzt, da wird es angezeigt."
   },
   "studio": {
     "title": "Theme Studio",
@@ -5251,7 +5296,9 @@
     "resetCancel": "Abbrechen",
     "resetStaged": "Standards vorgemerkt. Prüf die Vorschau, dann veröffentlichen.",
     "resetNothing": "Dieses Theme ist bereits im Auslieferungszustand.",
-    "coreName": "Core"
+    "coreName": "Core",
+    "back": "Zurück zu den Themes",
+    "more": "Weitere Aktionen"
   },
   "savebar": {
     "region": "Ungespeicherte Änderungen",

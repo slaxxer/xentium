@@ -34,6 +34,7 @@ export const BLOCK_DRAG_TYPE = "application/x-xentium-block";
 
 export function BlockLibrary({
   templateKey, inserting, onPick, onDragStartType, onDragEndType, onCancelInsert, onBrowseAll,
+  query: queryProp,
 }: {
   templateKey: TemplateKey;
   /** A spot on the page is marked: the next pick goes there. */
@@ -43,9 +44,18 @@ export function BlockLibrary({
   onDragEndType: () => void;
   onCancelInsert: () => void;
   onBrowseAll: () => void;
+  /**
+   * COMPACT mode, driven by a search field the host owns (Theme Studio's Add popover,
+   * whose one field also filters the ready-made sections). Tiles are a glyph and a
+   * name only; no categories, no descriptions, no hint. The catalogue with its
+   * descriptions is offered when nothing matches.
+   */
+  query?: string;
 }) {
   const { t } = useTranslation("acp");
-  const [query, setQuery] = useState("");
+  const compact = queryProp !== undefined;
+  const [ownQuery, setQuery] = useState("");
+  const query = compact ? queryProp : ownQuery;
   const [category, setCategory] = useState<Category>("all");
 
   const items = useMemo(
@@ -92,6 +102,7 @@ export function BlockLibrary({
         </div>
       )}
 
+      {!compact && <>
       <label className="lay-lib__search">
         <FontAwesomeIcon icon={faMagnifyingGlass} />
         <input
@@ -124,15 +135,23 @@ export function BlockLibrary({
           </button>
         ))}
       </div>
+      </>}
 
       {matches.length === 0 ? (
-        <p className="lay-lib__empty">
-          {query.trim()
-            ? t("layoutEditor.catalogueNoMatch", { query: query.trim() })
-            : t("layoutEditor.catalogueEmpty")}
-        </p>
+        <div className="lay-lib__empty">
+          <p>
+            {query.trim()
+              ? t("layoutEditor.catalogueNoMatch", { query: query.trim() })
+              : t("layoutEditor.catalogueEmpty")}
+          </p>
+          {compact && (
+            <button type="button" className="lay__browse" onClick={onBrowseAll}>
+              {t("layoutEditor.browseBlocks")}
+            </button>
+          )}
+        </div>
       ) : (
-        <div className="lay-lib__grid">
+        <div className={`lay-lib__grid${compact ? " lay-lib__grid--compact" : ""}`}>
           {matches.map((b) => (
             <button
               key={b.type}
@@ -151,7 +170,7 @@ export function BlockLibrary({
                   {blockLabel(b.type)}
                   {b.pluginId && <span className="lay-lib__badge">{t("layoutEditor.category.plugin")}</span>}
                 </span>
-                {(() => {
+                {!compact && (() => {
                   const about = t(`layoutEditor.blockDesc.${b.type}`, { defaultValue: "" });
                   return about ? <span className="lay-lib__about">{about}</span> : null;
                 })()}
@@ -161,10 +180,12 @@ export function BlockLibrary({
         </div>
       )}
 
-      <p className="lay-lib__hint">{t("layoutEditor.library.hint")}</p>
-      <button type="button" className="lay__browse" onClick={onBrowseAll}>
-        {t("layoutEditor.library.browseAll")}
-      </button>
+      {!compact && <>
+        <p className="lay-lib__hint">{t("layoutEditor.library.hint")}</p>
+        <button type="button" className="lay__browse" onClick={onBrowseAll}>
+          {t("layoutEditor.library.browseAll")}
+        </button>
+      </>}
     </div>
   );
 }

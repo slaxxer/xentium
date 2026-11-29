@@ -118,6 +118,7 @@ export function BlockStyleFields({
   isContainer,
   /** CSS for the preview iframe, so a token edit is visible before it is saved. */
   onPreviewCss,
+  showClassName = true,
 }: {
   variant: BlockVariant | undefined;
   /** `undefined` = no variant, which is what an unstyled block stores. */
@@ -131,6 +132,9 @@ export function BlockStyleFields({
   onHeadingFontChange: (next: HeadingFont | undefined) => void;
   isContainer: boolean;
   onPreviewCss: (css: string) => void;
+  /** The CSS handle is a developer's tool: the Layout editor offers it in Advanced only
+   *  (still shown when a block already has one, so it can be cleared). */
+  showClassName?: boolean;
 }) {
   const { t } = useTranslation("acp");
   const qc = useQueryClient();
@@ -238,7 +242,7 @@ export function BlockStyleFields({
           for. Invalid input is rejected by `blockClassNameSchema` on save; the field
           filters the obviously-wrong characters as you type so it cannot autosave a
           document the API will refuse. */}
-      <div className="lay__style-class">
+      {(showClassName || !!className) && <div className="lay__style-class">
         <label className="acp-label" htmlFor="xt-block-class">
           {t("layoutEditor.classNameLabel")}
         </label>
@@ -254,7 +258,7 @@ export function BlockStyleFields({
           }}
         />
         <p className="acp-hint lay__vis-note">{t("layoutEditor.classNameNote")}</p>
-      </div>
+      </div>}
 
       {/* The face this block's headings are set in, apart from the rest of the page.
           Any block: a section passes it to everything inside, a single heading block

@@ -1,64 +1,89 @@
-// Theme Studio — the one header and mode bar over the embedded editors.
+// Theme Studio — one top bar over the embedded editors, full screen.
 
-/* A WORKSPACE, like the Layout Editor it embeds: out of the ACP's 1200px reading
-   column, which the editor's own `:has(> .lay)` opt-out no longer reaches once the
-   editor sits inside the Studio. */
-.acp-content:has(> .studio) {
-  max-width: min(1900px, 100%);
+/* FULL SCREEN. The Studio covers the ACP shell (rail, panel, utility bar) instead of
+   sitting inside its 1200px reading column: it is a workspace around a live page, and
+   every pixel of chrome was a pixel of preview. Below the dialogs (1000+) and toasts,
+   so confirmations and the catalogue still open over it. */
+.studio {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-bg);
+  color: var(--c-fg);
 }
 
 /* The Style Editor caps itself at 1400px as a page; in the Studio it follows the
    Studio's width so the two modes line up. */
 .studio .se-page { max-width: none; }
-.studio {
-  &__head { align-items: flex-end; }
 
-  &__publish {
-    margin-left: auto;
+.studio {
+  /* ── the one bar ─────────────────────────────────────────────────────────── */
+  &__bar {
+    flex: none;
+    height: 56px;
     display: flex;
     align-items: center;
-    gap: var(--sp-3);
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    gap: 14px;
+    padding: 0 14px;
+    background: var(--c-surface);
+    border-bottom: 1px solid var(--c-border);
+    min-width: 0;
   }
 
-  &__draft {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: var(--fs-xs);
-    font-weight: 600;
+  &__back {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
     color: var(--c-fg-muted);
 
-    &.is-pending { color: var(--c-fg); }
+    &:hover { background: var(--c-accent-soft); color: var(--c-accent); text-decoration: none; }
+    &:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
   }
 
-  &__dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--c-success);
+  &__theme {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.15;
+    min-width: 0;
+    flex: none;
+
+    span {
+      font-size: var(--fs-2xs);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--c-fg-subtle);
+    }
+    b {
+      font-size: var(--fs-md);
+      font-weight: 700;
+      max-width: 160px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
-  &__draft.is-pending &__dot { background: var(--c-warn); }
 
-  &__go { display: inline-flex; align-items: center; gap: 8px; }
+  &__divider { flex: none; width: 1px; height: 24px; background: var(--c-border); }
 
+  /* Flat tabs, not a pill bar: the bar is already the frame around them. */
   &__modes {
     display: flex;
     gap: 2px;
-    width: fit-content;
-    max-width: 100%;
+    min-width: 0;
     overflow-x: auto;
-    margin: var(--sp-4) 0 var(--sp-4);
-    padding: 3px;
-    border-radius: 999px;
-    background: var(--c-bg-hover);
+    scrollbar-width: none;
 
     button {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 7px 16px;
+      padding: 7px 12px;
       font-family: inherit;
       font-size: var(--fs-sm);
       font-weight: 600;
@@ -66,15 +91,11 @@
       color: var(--c-fg-muted);
       background: none;
       border: none;
-      border-radius: 999px;
+      border-radius: 8px;
       cursor: pointer;
 
-      &:hover { color: var(--c-fg); }
-      &.is-on {
-        color: var(--c-accent);
-        background: var(--c-surface);
-        box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
-      }
+      &:hover { color: var(--c-fg); background: var(--c-bg-hover); }
+      &.is-on { color: var(--c-accent); background: var(--c-accent-soft); }
       &:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
     }
   }
@@ -89,6 +110,102 @@
     font-size: var(--fs-2xs);
     line-height: 18px;
     text-align: center;
+  }
+
+  /* The open mode's own controls (studioBar.tsx). The centre grows, so the document
+     picker sits in the middle and everything after it is pushed right. */
+  &__center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    justify-content: center;
+  }
+  &__tools {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    &:empty { display: none; }
+  }
+
+  &__go { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+  &__go-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--c-on-accent) 22%, transparent);
+    font-size: var(--fs-2xs);
+    font-weight: 800;
+  }
+
+  /* ── the "⋯" menu ────────────────────────────────────────────────────────── */
+  &__menu { position: relative; flex: none; }
+  &__menu-btn { border: 1px solid var(--c-border); }
+
+  &__menu-list {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 240px;
+    display: flex;
+    flex-direction: column;
+    padding: 5px;
+    border-radius: 12px;
+    background: var(--c-surface);
+    box-shadow: var(--shadow-pop);
+
+    button[role="menuitem"] {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      padding: 8px 10px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      font-family: inherit;
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      color: var(--c-fg);
+      text-align: left;
+      cursor: pointer;
+
+      svg { width: 16px; color: var(--c-fg-subtle); }
+      &:hover:not(:disabled) { background: var(--c-bg-hover); }
+      &:disabled { opacity: 0.4; cursor: not-allowed; }
+    }
+  }
+  &__menu-slot { display: contents; }
+  &__menu-danger:hover:not(:disabled) { color: var(--c-danger) !important; svg { color: var(--c-danger) !important; } }
+
+  /* ── the modes ───────────────────────────────────────────────────────────── */
+  &__body {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  /* `hidden` must win: a pane is display:flex/block below, and an author rule beats
+     the user-agent `[hidden]` one. */
+  &__pane[hidden] { display: none !important; }
+  &__pane--layout { position: absolute; inset: 0; }
+  /* The style modes are pages: they scroll, inside the ACP's own measure. */
+  &__pane--page {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    padding: var(--sp-6) var(--sp-6) var(--sp-8);
+  }
+
+  @media (max-width: 1000px) {
+    &__bar { gap: 8px; padding: 0 8px; }
+    &__theme, &__divider { display: none; }
+    &__pane--page { padding: var(--sp-4); }
   }
 }
 
