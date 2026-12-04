@@ -16,6 +16,6 @@
     "@fontsource/bricolage-grotesque": "^5.3.0",
     "@fontsource/figtree": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
-    "astro": "7.3.3"
+    "astro": "7.4.7"
   }
 }
